@@ -1,6 +1,6 @@
 # SubQ Harness
 
-An agentic harness for **SubQ** (`subq/subq-savant-1.4`), built on [Agent Accelerator](https://agent-accelerator-sdk.vercel.app/llms.txt) and Next.js 16.
+An agentic harness for **SubQ** (`subq/subq-savant-1.4`), built on [Agent Accelerator](https://github.com/sashvat-bharat/agent-accelerator) and Next.js 16.
 
 Today: streaming chat with live reasoning, steer / queue / stop, text and image attachments, saved conversations with a collapsible sidebar (pin, rename, delete, search), light and dark themes, and an exact spending strip under the prompt box. scheduled actions, and **deep research** (a Research Agent that searches the live web with helpers working in parallel). Next: web search for the Main Agent itself, and more tools.
 
