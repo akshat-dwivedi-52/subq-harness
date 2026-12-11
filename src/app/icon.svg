@@ -1,0 +1,15 @@
+<svg width="100" height="100" viewBox="0 0 100 100" fill="none" xmlns="http://www.w3.org/2000/svg">
+<title>SubQ Harness</title>
+<g clip-path="url(#clip0_4782_25)">
+<path d="M33.3326 0H0V33.329H33.3326V0Z" fill="#FEE235"/>
+<path d="M66.6646 33.329H33.332V66.658H66.6646V33.329Z" fill="#888888"/>
+<path d="M100.001 0H66.668V33.329H100.001V0Z" fill="#2F499E"/>
+<path d="M100.001 66.6693H66.668V99.9984H100.001V66.6693Z" fill="#3F7D3C"/>
+<path d="M33.3326 66.6693H0V99.9984H33.3326V66.6693Z" fill="#EA5324"/>
+</g>
+<defs>
+<clipPath id="clip0_4782_25">
+<rect width="100" height="100" fill="white"/>
+</clipPath>
+</defs>
+</svg>

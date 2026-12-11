@@ -1,0 +1,224 @@
+/* The research inside a deep-research row: the clock and counts, then a block of agents (the helpers and the Research Agent) that each open to their steps. The agent rows are the page's tool
+   rows (.tool-row, chat.css) inside a nested block; the step rows below are lighter, and their results are tinted boxes like every other result. */
+
+.research {
+  gap: 8px;
+  display: flex;
+  flex-direction: column;
+}
+
+.research-meta {
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--ui-muted);
+  font-variant-numeric: tabular-nums;
+  font-family: var(--font-geist-sans);
+}
+
+/* ---------- Steps ---------- */
+
+/* what an agent did, one line per step; a hairline between them like the rows above */
+.rsteps {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  overflow: hidden;
+  border-radius: 8px;
+  border: 1px solid var(--ui-border);
+}
+
+.rstep {
+  padding: 4px 10px;
+}
+
+.rstep + .rstep {
+  border-top: 1px solid var(--ui-border);
+}
+
+.rstep-head {
+  gap: 8px;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  border: none;
+  display: flex;
+  cursor: pointer;
+  font: inherit;
+  font-size: 14px;
+  line-height: 22px;
+  color: inherit;
+  text-align: left;
+  background: none;
+  align-items: center;
+}
+
+.rstep-head:disabled {
+  cursor: default;
+}
+
+.rstep-head:focus-visible {
+  outline: none;
+  border-radius: 4px;
+  box-shadow: 0 0 0 2px var(--ui-muted);
+}
+
+.rstep-head > svg:first-child {
+  flex-shrink: 0;
+  color: var(--ui-muted);
+}
+
+.rstep-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+/* what the step came back with ("8 results", a page's title): quiet, and it gives way when the line is short of room */
+.rstep-detail {
+  min-width: 0;
+  flex-shrink: 1;
+  max-width: 40%;
+  overflow: hidden;
+  font-size: 12px;
+  color: var(--ui-muted);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.rstep-status,
+.rstep-time {
+  flex-shrink: 0;
+  font-size: 12px;
+  color: var(--ui-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.rstep[data-status="error"] > .rstep-head .rstep-status {
+  color: var(--c-error);
+}
+
+.rstep[data-status="stopped"] > .rstep-head .rstep-status {
+  color: var(--c-warn);
+}
+
+.rstep[data-status="running"] > .rstep-head .rstep-label {
+  animation: tool-pulse 1.2s ease-in-out infinite;
+}
+
+.rstep-body {
+  gap: 6px;
+  display: flex;
+  padding: 6px 0 4px;
+  flex-direction: column;
+}
+
+/* the page a step read, as a link above its text */
+.rstep-open {
+  gap: 4px;
+  width: fit-content;
+  max-width: 100%;
+  display: inline-flex;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--ui-muted);
+  overflow-wrap: anywhere;
+  align-items: center;
+  text-underline-offset: 3px;
+  font-family: var(--font-geist-sans);
+}
+
+.rstep-open svg {
+  flex-shrink: 0;
+}
+
+/* ---------- What a search found ---------- */
+
+.rsrc-list {
+  gap: 10px;
+  margin: 0;
+  padding: 8px 12px;
+  display: flex;
+  overflow: auto;
+  max-height: 280px;
+  list-style: none;
+  font-size: 13px;
+  line-height: 20px;
+  border-radius: 8px;
+  flex-direction: column;
+  background-color: var(--ui-fill);
+  font-family: var(--font-geist-sans);
+}
+
+.rsrc-title a {
+  color: inherit;
+  text-underline-offset: 3px;
+}
+
+.rsrc-meta {
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--ui-muted);
+  /* the snippet is a hint: two lines of it are enough */
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow-wrap: anywhere;
+}
+
+.rsrc-host {
+  margin-right: 6px;
+  color: var(--c-text);
+  opacity: 0.65;
+}
+
+.rsrc-host::after {
+  content: " ·";
+}
+
+.rsrc-none {
+  padding: 8px 12px;
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--ui-muted);
+  border-radius: 8px;
+  background-color: var(--ui-fill);
+  font-family: var(--font-geist-sans);
+}
+
+/* ---------- What an agent is saying right now ---------- */
+
+/* the end of its words, following the newest, with a caret that breathes while it writes */
+.tool-box.live {
+  max-height: 200px;
+}
+
+.tool-box.live p {
+  margin: 0;
+}
+
+.live-thinking {
+  color: var(--ui-muted);
+  font-style: italic;
+}
+
+.live-thinking + .live-text {
+  margin-top: 8px;
+}
+
+.live-text:last-child::after,
+.live-thinking:last-child::after {
+  content: "▍";
+  margin-left: 1px;
+  color: var(--ui-muted);
+  animation: tool-pulse 1.1s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .live-text:last-child::after,
+  .live-thinking:last-child::after {
+    animation: none;
+  }
+}

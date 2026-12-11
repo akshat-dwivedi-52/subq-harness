@@ -1,0 +1,101 @@
+// How often does SubQ answer with its reasoning ENCRYPTED (an opaque `rt1.0.` token instead of words) with this app's real agent setup: its system prompt, its tools and its request
+// settings? Run it after ANY change to the system prompt (INSTRUCTIONS in src/server/subq.ts) or to a tool description:
+//
+//   bun --env-file=.env scripts/reasoning-rate.ts
+//
+// SubQ decides per exact prompt, and nothing in a request controls it, so a change can move whole kinds of messages from readable to encrypted (see the note on INSTRUCTIONS).
+// Each sample stops after a few reasoning pieces, so this costs a fraction of a cent. It uses a temporary data folder and never touches .agent-accel.
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+const ownHome = process.env.SUBQ_HOME === undefined;
+process.env.SUBQ_HOME ??= mkdtempSync(join(tmpdir(), "subq-reasoning-rate-"));
+const { createChatAgent } = await import("../src/server/chat-agent");
+
+const { RESEARCH_ON_CONTEXT } = await import("../src/lib/research");
+
+// `research`: the message is sent as if Deep research was switched on in the prompt box (the one-message hint is added to the turn, as the app does).
+const MESSAGES: { text: string; research?: boolean }[] = [
+  {
+    text: "Every day at 8:00 AM I want a one-line motivational quote. Please schedule that for me, starting tomorrow.",
+  },
+  { text: "hi" },
+  { text: "What is 2+2?" },
+  {
+    text: "Explain how sub-quadratic attention differs from standard dense attention, with a small worked example.",
+  },
+  { text: "Write a Python function that merges two sorted lists." },
+  {
+    text: "How do Qdrant, Weaviate and Milvus compare for a small team doing RAG? I need current, sourced facts.",
+  },
+  {
+    text: "How do Qdrant, Weaviate and Milvus compare for a small team doing RAG? I need current, sourced facts.",
+    research: true,
+  },
+  {
+    text: "bun vs node vs deno for our api, 4 devs, mostly ts",
+    research: true,
+  },
+];
+const SAMPLES = 6;
+
+async function sample(
+  message: string,
+  research = false,
+): Promise<"opaque" | "readable" | "none"> {
+  const { agent } = createChatAgent(
+    `rate-${Math.random().toString(36).slice(2, 10)}`,
+  );
+  const stream = agent.stream(
+    message,
+    research ? { additionalContext: RESEARCH_ON_CONTEXT } : {},
+  );
+  let first = "";
+  let pieces = 0;
+  try {
+    for await (const event of stream) {
+      if (event.type === "thinking_delta" && event.thinkingDelta) {
+        first += event.thinkingDelta;
+        if (++pieces >= 4) {
+          stream.cancel();
+          break;
+        }
+      }
+      if (event.type === "tool_start" || event.type === "text_delta") {
+        // Stop the run here: a research or a schedule it was about to start must not actually run.
+        stream.cancel();
+        break;
+      }
+    }
+  } finally {
+    agent.close();
+  }
+  if (pieces === 0) return "none";
+  return /^\s*rt\d+\.\d+\./.test(first) ? "opaque" : "readable";
+}
+
+let opaque = 0;
+let total = 0;
+for (const { text: message, research } of MESSAGES) {
+  const results = await Promise.all(
+    Array.from({ length: SAMPLES }, () =>
+      sample(message, research).catch(() => "none" as const),
+    ),
+  );
+  const count = (kind: string) => results.filter((r) => r === kind).length;
+  opaque += count("opaque");
+  total += count("opaque") + count("readable");
+  const without =
+    count("none") > 0 ? `  (${count("none")} had no reasoning to look at)` : "";
+  console.log(
+    `${String(count("opaque")).padStart(2)}/${count("opaque") + count("readable")} encrypted   ${research ? "[research on] " : ""}${JSON.stringify(message.slice(0, 60))}${without}`,
+  );
+}
+console.log(
+  `\n${opaque} of ${total} replies came back encrypted. A message is either readable or not almost every time; the mix across messages is what to look at.`,
+);
+// The folder made above is the script's own: remove it (one given through SUBQ_HOME is left alone).
+if (ownHome && process.env.SUBQ_HOME)
+  rmSync(process.env.SUBQ_HOME, { recursive: true, force: true });
+process.exit(0);

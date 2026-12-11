@@ -1,0 +1,104 @@
+/* One muted line under the prompt box: context meter, calls, tokens, cache hit rate, cost. Same tokens as the rest of the UI. */
+.usage-strip {
+  gap: 4px 14px;
+  display: flex;
+  flex-wrap: wrap;
+  margin-top: 10px;
+  font-size: 12px;
+  line-height: 18px;
+  min-height: 18px;
+  user-select: none;
+  align-items: center;
+  justify-content: center;
+  color: var(--ui-muted);
+  font-family: var(--font-geist-sans);
+  font-variant-numeric: tabular-nums;
+}
+
+.usage-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+.usage-item.context {
+  gap: 8px;
+}
+.usage-item.cost {
+  color: var(--c-text);
+  font-weight: 500;
+}
+
+/* Context meter: a thin track that fills as the conversation approaches the model's window */
+.usage-item .meter {
+  width: 48px;
+  height: 4px;
+  overflow: hidden;
+  border-radius: 4px;
+  background-color: var(--c-track);
+}
+.usage-item .meter > span {
+  height: 100%;
+  display: block;
+  border-radius: 4px;
+  background-color: var(--ui-muted);
+  transition:
+    width 0.4s cubic-bezier(0.4, 0, 0.2, 1),
+    background-color 0.2s ease;
+}
+.usage-item.context.warm .meter > span {
+  background-color: #c98a1b;
+}
+.usage-item.context.hot .meter > span {
+  background-color: #d14343;
+}
+.usage-item.context.hot {
+  color: #d14343;
+}
+
+/* A running turn nudges the line so a live update is noticeable but never loud */
+.usage-strip.busy .usage-item.cost {
+  animation: usage-pulse 1.6s ease-in-out infinite;
+}
+@keyframes usage-pulse {
+  50% {
+    opacity: 0.55;
+  }
+}
+
+.usage-strip.offline {
+  color: #d14343;
+}
+.usage-strip.offline code {
+  font-family: var(--font-geist-mono, monospace);
+  font-size: 11px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .usage-strip.busy .usage-item.cost {
+    animation: none;
+  }
+  .usage-item .meter > span {
+    transition: none;
+  }
+}
+
+/* A number that just changed fades in once, so an update after a reply is noticeable but never loud */
+.usage-item .value {
+  display: inline-block;
+  animation: usage-tick 0.9s ease-out;
+}
+@keyframes usage-tick {
+  from {
+    opacity: 0.25;
+    transform: translateY(2px);
+  }
+}
+.usage-strip .waiting {
+  opacity: 0.8;
+}
+@media (prefers-reduced-motion: reduce) {
+  .usage-item .value {
+    animation: none;
+  }
+}

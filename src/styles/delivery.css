@@ -1,0 +1,240 @@
+/* The delivery "island": a solid black capsule at the top-centre, in the manner of a phone's dynamic island. It arrives as a dot, opens up to its one line, and shrinks away again.
+   It sits in the same strip as the top bar (shifted by the sidebar the same way), above it but below the sidebar, so it stays centred over the page whatever the sidebar does. */
+
+.delivery-pills {
+  top: 0;
+  right: 0;
+  left: var(--sidebar-w);
+  z-index: 250;
+  gap: 8px;
+  display: flex;
+  position: fixed;
+  /* centred on the top bar's buttons: they are 36px tall in a 64px bar, so a 36px capsule starts at 14px */
+  padding-top: 14px;
+  align-items: center;
+  flex-direction: column;
+  pointer-events: none;
+  transition: left 0.22s ease;
+  font-family: var(--font-geist-sans);
+}
+
+.island {
+  --tone: #30d158;
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  pointer-events: auto;
+  transform-origin: top center;
+  /* the whole capsule pops in from a smaller size with a little spring */
+  animation: island-in 0.5s cubic-bezier(0.34, 1.45, 0.5, 1) both;
+  transition:
+    opacity 0.22s ease,
+    transform 0.32s var(--ease-out);
+}
+
+.island.late {
+  --tone: #ff9f0a;
+}
+
+.island.failed {
+  --tone: #ff453a;
+}
+
+.island.leaving {
+  opacity: 0;
+  transform: translateY(-4px) scale(0.82);
+  animation: none;
+}
+
+.island-shell {
+  /* the same 36px as the top bar's buttons */
+  height: 36px;
+  display: flex;
+  color: #fff;
+  align-items: center;
+  border-radius: 999px;
+  background-color: #000;
+  box-shadow:
+    0 10px 28px rgba(0, 0, 0, 0.2),
+    0 2px 6px rgba(0, 0, 0, 0.1);
+  /* 4px more on the right at rest, so the text is 14px from the curved edge (10px of its own + 4px); it melts away as the × opens, which then sits 10px from the text */
+  padding-right: 4px;
+  transition:
+    transform 0.3s var(--ease-out),
+    padding-right 0.55s var(--ease-out);
+}
+
+/* On a dark page black needs an edge to be seen: a hairline of light, kept very faint so it never reads as an outline */
+:root[data-theme="dark"] .island-shell {
+  box-shadow:
+    0 0 0 1px rgba(255, 255, 255, 0.055),
+    0 12px 32px rgba(0, 0, 0, 0.55);
+}
+
+/* Pressing it gives a little; pointing at it does not move or resample the text */
+.island-shell:hover,
+.island-shell:focus-within {
+  padding-right: 0;
+}
+
+.island-shell:active {
+  transform: scale(0.97);
+}
+
+.island-link {
+  height: 100%;
+  display: flex;
+  cursor: pointer;
+  min-width: 0;
+  /* 7px around the dot; the text brings its own spacing, so the same rhythm holds with or without the × */
+  padding: 7px 0 7px 7px;
+  color: inherit;
+  align-items: center;
+  border-radius: 999px;
+  text-decoration: none;
+}
+
+.island-link:focus-visible,
+.island-close:focus-visible {
+  outline: 2px solid rgba(255, 255, 255, 0.85);
+  outline-offset: 1px;
+}
+
+/* The one thing that is always there: a filled dot in the tone's colour with a mark in it */
+.island-glyph {
+  width: 22px;
+  height: 22px;
+  flex-shrink: 0;
+  display: grid;
+  color: #000;
+  place-items: center;
+  border-radius: 50%;
+  background-color: var(--tone);
+}
+
+/* The text is what the capsule opens up to show: its column grows from nothing, so the black stretches sideways instead of the text just appearing */
+.island-reveal,
+.island-more {
+  display: grid;
+  grid-template-columns: 0fr;
+  transition: grid-template-columns 0.55s var(--ease-out);
+}
+
+.island.open .island-reveal {
+  grid-template-columns: 1fr;
+}
+
+.island-text,
+.island-more-inner {
+  min-width: 0;
+  overflow: hidden;
+}
+
+.island-text {
+  gap: 7px;
+  display: flex;
+  align-items: baseline;
+  white-space: nowrap;
+  /* 10px from the dot and 10px from whatever follows (the shell adds 4px at rest, see above) */
+  padding: 0 10px;
+  opacity: 0;
+  filter: blur(5px);
+  transition:
+    opacity 0.3s ease,
+    filter 0.4s ease;
+}
+
+.island.open .island-text {
+  opacity: 1;
+  filter: none;
+  transition-delay: 0.12s;
+}
+
+.island-name {
+  overflow: hidden;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 22px;
+  letter-spacing: -0.005em;
+  text-overflow: ellipsis;
+  max-width: min(260px, calc(100vw - 190px));
+}
+
+.island-status {
+  flex-shrink: 0;
+  font-size: 13px;
+  line-height: 22px;
+  color: rgba(255, 255, 255, 0.5);
+}
+
+/* Dismissing: a small × that opens up beside the text only when the capsule is pointed at or focused, so at rest there is nothing but the one line */
+.island-shell:hover .island-more,
+.island-shell:focus-within .island-more {
+  grid-template-columns: 1fr;
+}
+
+.island-more-inner {
+  display: flex;
+  align-items: center;
+}
+
+/* The × is the dot's twin: the same 22px and 7px from the edge */
+.island-close {
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  margin: 0 7px 0 0;
+  border: none;
+  display: grid;
+  cursor: pointer;
+  flex-shrink: 0;
+  color: rgba(255, 255, 255, 0.78);
+  place-items: center;
+  border-radius: 50%;
+  background-color: rgba(255, 255, 255, 0.1);
+  transition: background-color 0.15s ease;
+}
+
+.island-close:hover {
+  color: #fff;
+  background-color: rgba(255, 255, 255, 0.2);
+}
+
+@keyframes island-in {
+  from {
+    opacity: 0;
+    transform: translateY(-8px) scale(0.5);
+  }
+  35% {
+    opacity: 1;
+  }
+}
+
+/* A narrow window has no room beside the top bar's buttons: the island sits just under them */
+@media (max-width: 700px) {
+  .delivery-pills {
+    padding-top: 60px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .island {
+    animation: none;
+  }
+
+  .island,
+  .island-shell,
+  .island-reveal,
+  .island-more,
+  .island-text {
+    transition: none;
+  }
+
+  /* No morph: it is simply there, open */
+  .island-reveal {
+    grid-template-columns: 1fr;
+  }
+
+  .island-text {
+    opacity: 1;
+    filter: none;
+  }
+}

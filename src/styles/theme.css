@@ -1,0 +1,269 @@
+/* Theme palette. The theme is only `data-theme` on <html> (set before the first paint by the script in layout.tsx); everything reads these variables.
+   Same surface language as the prompt box: 1px hairlines, a white (or near-black) surface, muted grey text. */
+:root {
+  --c-bg: #ffffff;
+  --c-surface: #ffffff; /* prompt box + drawers */
+  --c-raised: #ffffff; /* things sitting on a --ui-fill track: selected segment, badges */
+  --c-text: #010101;
+  --c-bubble: #f6f6f6; /* user message bubble */
+  --c-sidebar: #fafafa;
+  --c-dash: #d9d9d9;
+  --c-track: #e8e8e8;
+  --c-thumb: #e2e2e2;
+  --c-thumb-hover: #c8c8c8;
+  --c-error: #d14343;
+  --c-warn: #c98a1b;
+  --ui-border: #f0f0f0;
+  --ui-fill: #f7f7f7;
+  --ui-muted: #8f8f8f;
+  color-scheme: light;
+}
+
+:root[data-theme="dark"] {
+  --c-bg: #121212;
+  --c-surface: #1a1a1a;
+  --c-raised: #2e2e2e;
+  --c-text: #ececec;
+  --c-bubble: #232323;
+  --c-sidebar: #171717;
+  --c-dash: #3a3a3a;
+  --c-track: #333333;
+  --c-thumb: #333333;
+  --c-thumb-hover: #484848;
+  --c-error: #ef6b6b;
+  --c-warn: #e0a43a;
+  --ui-border: #2a2a2a;
+  --ui-fill: #232323;
+  --ui-muted: #8f8f8f;
+  color-scheme: dark;
+}
+
+/* --sidebar-width is the sidebar's width; --sidebar-w is how far it pushes the page right: the full width while it is open (<html data-sidebar>, set before the
+   first paint by the script in layout.tsx), 0 while it is closed, and 0 on a narrow window, where the open sidebar covers the page instead of pushing it. */
+:root {
+  --sidebar-width: 288px;
+  --sidebar-w: var(--sidebar-width);
+}
+
+:root[data-sidebar="closed"] {
+  --sidebar-w: 0px;
+}
+
+@media (max-width: 900px) {
+  :root {
+    --sidebar-w: 0px;
+  }
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  height: 100%;
+}
+
+body {
+  overflow: hidden;
+  color: var(--c-text);
+  background-color: var(--c-bg);
+  font-family: var(--font-inter), system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+button {
+  font: inherit;
+  color: inherit;
+}
+
+::selection {
+  background-color: color-mix(in srgb, var(--c-text) 18%, transparent);
+}
+
+/* Theme switch: the whole page cross-fades as one snapshot (see ThemeToggle), so nothing lags behind */
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation-duration: 0.3s;
+  animation-timing-function: ease;
+}
+
+/* The chat page: the window never scrolls, the messages area scrolls inside it and the prompt box stays pinned. */
+.container {
+  /* Height of the fade above the prompt box (and the breathing room under the newest message). */
+  --input-fade: 120px;
+  height: 100dvh;
+  overflow: hidden;
+  position: relative;
+  contain: layout;
+  margin-left: var(--sidebar-w);
+  width: calc(100vw - var(--sidebar-w));
+  transition:
+    margin-left 0.22s ease,
+    width 0.22s ease;
+}
+
+/* Opaque band behind the whole prompt area (box + its 40px offset + the strip below it), so no message text shows through.
+   Only the top --input-fade, above the box, dissolves into the conversation: seven eased stops (a smoothstep curve) so the fade has no visible edge.
+   --input-clearance (box height + offset + --input-fade) is kept in sync by Messages. */
+.container::after {
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 50;
+  content: "";
+  position: fixed;
+  pointer-events: none;
+  height: var(--input-clearance, 300px);
+  background: linear-gradient(
+    to top,
+    var(--c-bg) calc(100% - var(--input-fade)),
+    color-mix(in srgb, var(--c-bg) 94%, transparent)
+      calc(100% - var(--input-fade) * 0.85),
+    color-mix(in srgb, var(--c-bg) 78%, transparent)
+      calc(100% - var(--input-fade) * 0.7),
+    color-mix(in srgb, var(--c-bg) 50%, transparent)
+      calc(100% - var(--input-fade) * 0.5),
+    color-mix(in srgb, var(--c-bg) 22%, transparent)
+      calc(100% - var(--input-fade) * 0.3),
+    color-mix(in srgb, var(--c-bg) 6%, transparent)
+      calc(100% - var(--input-fade) * 0.15),
+    color-mix(in srgb, var(--c-bg) 0%, transparent) 100%
+  );
+}
+
+.input-box-container {
+  left: 50%;
+  bottom: 40px;
+  z-index: 100;
+  position: fixed;
+  transform: translateX(-50%);
+}
+
+/* ---------- Top bar: brand on the left, actions on the right. The bar itself lets clicks through to the page. ---------- */
+
+.topbar {
+  top: 0;
+  right: 0;
+  left: var(--sidebar-w);
+  transition: left 0.22s ease;
+  z-index: 200;
+  height: 64px;
+  display: flex;
+  position: fixed;
+  padding: 0 16px;
+  align-items: center;
+  pointer-events: none;
+  justify-content: space-between;
+  background: linear-gradient(
+    to bottom,
+    var(--c-bg) 50%,
+    color-mix(in srgb, var(--c-bg) 0%, transparent)
+  );
+}
+
+.topbar > * {
+  pointer-events: auto;
+}
+
+.brand {
+  gap: 10px;
+  display: flex;
+  font-size: 18px;
+  font-weight: 500;
+  line-height: 24px;
+  align-items: center;
+  letter-spacing: -0.1px;
+  color: var(--c-text);
+  text-decoration: none;
+  font-family: var(--font-geist-sans);
+}
+
+.brand img {
+  width: 22px;
+  height: 22px;
+}
+
+.topbar-left {
+  gap: 12px;
+  display: flex;
+  align-items: center;
+}
+
+.topbar-actions {
+  gap: 8px;
+  display: flex;
+  margin-left: auto;
+  align-items: center;
+}
+
+/* While the sidebar is open it holds the brand and the collapse button: the bar keeps only what is not there (New chat and the theme switch always stay). */
+:root[data-sidebar="open"] .topbar .sidebar-toggle {
+  display: none;
+}
+
+@media (min-width: 901px) {
+  :root[data-sidebar="open"] .topbar-left {
+    display: none;
+  }
+}
+
+.pill-button {
+  gap: 8px;
+  height: 36px;
+  display: inline-flex;
+  cursor: pointer;
+  font-size: 14px;
+  line-height: 20px;
+  padding: 0 14px 0 10px;
+  align-items: center;
+  border-radius: 50px;
+  color: var(--c-text);
+  background-color: var(--c-surface);
+  border: 1px solid var(--ui-border);
+  font-family: var(--font-geist-sans);
+  transition: background-color 0.15s ease;
+}
+
+.pill-button:hover:not(:disabled),
+.pill-button:focus-visible {
+  background-color: var(--ui-fill);
+}
+
+.pill-button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.pill-button.icon {
+  width: 36px;
+  padding: 0;
+  justify-content: center;
+}
+
+@media (max-width: 600px) {
+  .pill-button .label {
+    display: none;
+  }
+  .pill-button {
+    width: 36px;
+    padding: 0;
+    justify-content: center;
+  }
+  .topbar .brand span {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pill-button,
+  .container,
+  .topbar {
+    transition: none;
+  }
+}

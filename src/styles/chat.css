@@ -1,0 +1,984 @@
+/* The conversation: a centered 722px column inside a full-width scroll area (so the scrollbar sits at the window edge). The bottom padding clears the pinned
+   prompt box; --input-clearance is kept in sync with the box's real height by Messages (300px covers its minimum height before that runs). */
+.messages-scroll {
+  inset: 0;
+  position: fixed;
+  overflow-x: hidden;
+  overflow-y: auto;
+  padding: 72px 0 var(--input-clearance, 300px);
+  scrollbar-gutter: stable both-edges;
+}
+
+.column {
+  width: min(722px, calc(100vw - 32px));
+  margin: 0 auto;
+  position: relative;
+}
+
+/* ---------- Custom scrollbars: slim rounded thumb, no track ---------- */
+
+.messages-scroll::-webkit-scrollbar,
+.user::-webkit-scrollbar,
+.code-block pre::-webkit-scrollbar,
+.tool-box::-webkit-scrollbar,
+.rsrc-list::-webkit-scrollbar,
+.table-wrap::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+.messages-scroll::-webkit-scrollbar-track,
+.user::-webkit-scrollbar-track,
+.code-block pre::-webkit-scrollbar-track,
+.tool-box::-webkit-scrollbar-track,
+.rsrc-list::-webkit-scrollbar-track,
+.table-wrap::-webkit-scrollbar-track,
+.tool-box::-webkit-scrollbar-corner,
+.code-block pre::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+.messages-scroll::-webkit-scrollbar-thumb,
+.user::-webkit-scrollbar-thumb,
+.code-block pre::-webkit-scrollbar-thumb,
+.tool-box::-webkit-scrollbar-thumb,
+.rsrc-list::-webkit-scrollbar-thumb,
+.table-wrap::-webkit-scrollbar-thumb {
+  min-width: 32px;
+  min-height: 32px;
+  background-clip: padding-box;
+  border-radius: 999px;
+  background-color: var(--c-thumb);
+  border: 3px solid transparent;
+  transition: background-color 0.15s ease;
+}
+
+.messages-scroll::-webkit-scrollbar-thumb:hover,
+.user::-webkit-scrollbar-thumb:hover,
+.code-block pre::-webkit-scrollbar-thumb:hover,
+.tool-box::-webkit-scrollbar-thumb:hover,
+.rsrc-list::-webkit-scrollbar-thumb:hover,
+.table-wrap::-webkit-scrollbar-thumb:hover {
+  background-color: var(--c-thumb-hover);
+}
+
+/* Keeps the thumb off the rounded corners of the output box */
+.tool-box::-webkit-scrollbar-track {
+  margin: 6px;
+}
+
+@supports not selector(::-webkit-scrollbar) {
+  .messages-scroll,
+  .user,
+  .code-block pre,
+  .tool-box,
+  .rsrc-list,
+  .table-wrap {
+    scrollbar-width: thin;
+    scrollbar-color: var(--c-thumb) transparent;
+  }
+}
+
+/* ---------- Turns ---------- */
+
+.turn + .turn,
+.turn + .pending-list,
+.turn + .typing {
+  margin-top: 32px;
+}
+
+.user-row {
+  gap: 8px;
+  display: flex;
+  align-items: flex-end;
+  flex-direction: column;
+}
+
+.user {
+  font-size: 16px;
+  line-height: 26px;
+  width: max-content;
+  /* Short prompts hug their text; long ones stop at 80% of the column and wrap (never scroll sideways) */
+  max-width: 80%;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  overflow-x: hidden;
+  /* Taller than 8 lines and the bubble scrolls vertically instead of growing */
+  max-height: 228px;
+  overflow-y: auto;
+  border-radius: 24px;
+  padding: 10px 16px;
+  font-family: var(--font-inter);
+  background-color: var(--c-bubble);
+}
+
+.user-chips {
+  gap: 6px;
+  display: flex;
+  flex-wrap: wrap;
+  max-width: 80%;
+  justify-content: flex-end;
+}
+
+.chip {
+  gap: 6px;
+  height: 28px;
+  display: inline-flex;
+  max-width: 220px;
+  padding: 0 10px;
+  font-size: 13px;
+  line-height: 18px;
+  align-items: center;
+  border-radius: 50px;
+  color: var(--ui-muted);
+  border: 1px solid var(--ui-border);
+  background-color: var(--ui-fill);
+  font-family: var(--font-geist-sans);
+}
+
+.chip span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+/* Messages the model has not taken yet: dimmed, with a line saying when they will be */
+.pending-list {
+  gap: 20px;
+  display: flex;
+  flex-direction: column;
+}
+
+.pending {
+  opacity: 0.6;
+}
+
+.pending-label {
+  margin-top: 4px;
+  font-size: 12px;
+  line-height: 18px;
+  text-align: right;
+  color: var(--ui-muted);
+  font-family: var(--font-geist-sans);
+}
+
+/* ---------- Assistant ---------- */
+
+.assistant {
+  margin-top: 24px;
+  font-size: 16px;
+  line-height: 26px;
+  font-family: var(--font-inter);
+  /* Long URLs and identifiers wrap, but table columns keep their natural minimum width (`anywhere` would shrink them to one letter) */
+  overflow-wrap: break-word;
+}
+
+.turn > .assistant:first-child {
+  margin-top: 0;
+}
+
+.assistant + .assistant {
+  margin-top: 16px;
+}
+
+/* ---------- Thinking (ported from the reference harness) ---------- */
+
+/* Shared: animated collapse. Grid rows animate 0fr -> 1fr, so content of unknown height needs no measuring. */
+.collapsible {
+  display: grid;
+  opacity: 0;
+  visibility: hidden;
+  grid-template-rows: 0fr;
+  /* visibility flips only after the collapse finishes, so hidden content isn't focusable */
+  transition:
+    grid-template-rows 180ms cubic-bezier(0.4, 0, 0.2, 1),
+    opacity 120ms ease-in-out,
+    visibility 0s linear 180ms;
+}
+
+.collapsible.open {
+  opacity: 1;
+  visibility: visible;
+  grid-template-rows: 1fr;
+  transition:
+    grid-template-rows 180ms cubic-bezier(0.4, 0, 0.2, 1),
+    opacity 150ms ease-in-out,
+    visibility 0s;
+}
+
+.collapsible-inner {
+  min-height: 0;
+  overflow: hidden;
+}
+
+.flexbox-label {
+  margin: 0;
+  border: none;
+  padding: 0;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+  text-align: left;
+  background: none;
+}
+
+.chevron {
+  flex-shrink: 0;
+  color: var(--ui-muted);
+  transition: transform 180ms cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.open > .chevron {
+  transform: rotate(90deg);
+}
+
+/* The label reads "Thinking 3s elapsed." and becomes "Thought for 12s"; the text under it is muted. (The reference puts 16px above the block; here the reply starts with it.) */
+.thinking {
+  color: var(--ui-muted);
+  margin-bottom: 12px;
+
+  .flexbox-label {
+    gap: 6px;
+    display: flex;
+    color: var(--c-text);
+    align-items: center;
+
+    .think-label {
+      gap: 6px;
+      display: flex;
+
+      .time-count {
+        color: var(--ui-muted);
+      }
+    }
+  }
+
+  .flexbox-label:focus-visible {
+    border-radius: 6px;
+    box-shadow: 0 0 0 2px var(--ui-muted);
+  }
+
+  .summary-block {
+    margin-top: 16px;
+  }
+}
+
+/* SubQ returned the reasoning encrypted (all of it: nothing to open, so no chevron; part of it: a note at the end of the text) */
+.thinking-private {
+  gap: 8px;
+  display: flex;
+  align-items: center;
+}
+
+.thinking-private .think-label .status {
+  color: var(--ui-muted);
+}
+
+.thinking-private .think-label.running .status {
+  color: var(--c-text);
+}
+
+.thinking-note {
+  gap: 6px;
+  display: flex;
+  font-size: 14px;
+  line-height: 22px;
+  align-items: center;
+  font-family: var(--font-geist-sans);
+}
+
+/* Waiting for the first token */
+.typing {
+  gap: 5px;
+  height: 26px;
+  display: flex;
+  align-items: center;
+}
+
+.typing i {
+  width: 6px;
+  height: 6px;
+  display: block;
+  border-radius: 50%;
+  background-color: var(--ui-muted);
+  animation: typing 1.2s ease-in-out infinite;
+}
+.typing i:nth-child(2) {
+  animation-delay: 0.15s;
+}
+.typing i:nth-child(3) {
+  animation-delay: 0.3s;
+}
+
+@keyframes typing {
+  0%,
+  60%,
+  100% {
+    opacity: 0.25;
+    transform: translateY(0);
+  }
+  30% {
+    opacity: 1;
+    transform: translateY(-3px);
+  }
+}
+
+/* The blinking caret at the end of text that is still arriving */
+.md.streaming > :last-child::after {
+  content: "";
+  width: 8px;
+  height: 8px;
+  margin-left: 4px;
+  display: inline-block;
+  border-radius: 50%;
+  vertical-align: middle;
+  background-color: var(--c-text);
+  animation: caret 1s ease-in-out infinite;
+}
+
+@keyframes caret {
+  50% {
+    opacity: 0.25;
+  }
+}
+
+/* Under a finished reply: copy / retry, and how long it took. Shown on hover, focus, or always on touch screens. */
+.reply-tools {
+  gap: 4px;
+  margin-top: 8px;
+  display: flex;
+  opacity: 0;
+  min-height: 32px;
+  align-items: center;
+  transition: opacity 0.15s ease;
+}
+
+.assistant:hover .reply-tools,
+.assistant:focus-within .reply-tools,
+.reply-tools.always {
+  opacity: 1;
+}
+
+@media (hover: none) {
+  .reply-tools {
+    opacity: 1;
+  }
+}
+
+.tool-button {
+  gap: 6px;
+  height: 32px;
+  display: inline-flex;
+  padding: 0 10px;
+  border: none;
+  cursor: pointer;
+  font-size: 13px;
+  line-height: 18px;
+  align-items: center;
+  border-radius: 50px;
+  color: var(--ui-muted);
+  background: none;
+  font-family: var(--font-geist-sans);
+}
+
+.tool-button:hover,
+.tool-button:focus-visible {
+  color: var(--c-text);
+  background-color: var(--ui-fill);
+}
+
+.reply-meta {
+  padding-left: 6px;
+  font-size: 13px;
+  color: var(--ui-muted);
+  font-family: var(--font-geist-sans);
+  font-variant-numeric: tabular-nums;
+}
+
+.notice {
+  gap: 8px;
+  margin-top: 10px;
+  display: flex;
+  font-size: 14px;
+  line-height: 22px;
+  align-items: center;
+  color: var(--ui-muted);
+  font-family: var(--font-geist-sans);
+}
+
+.notice.error {
+  color: var(--c-error);
+  align-items: flex-start;
+}
+
+.notice.error svg {
+  margin-top: 3px;
+  flex-shrink: 0;
+}
+
+.notice .tool-button {
+  margin-left: 4px;
+  border: 1px solid var(--ui-border);
+}
+
+/* ---------- Markdown ---------- */
+
+.md > :first-child {
+  margin-top: 0;
+}
+.md > :last-child {
+  margin-bottom: 0;
+}
+
+.md p {
+  margin: 0 0 16px;
+  /* A single newline in the model's text is a line break, as in every chat app (CommonMark would fold it into a space) */
+  white-space: pre-line;
+}
+
+.md h1,
+.md h2,
+.md h3,
+.md h4 {
+  margin: 28px 0 10px;
+  font-weight: 600;
+  letter-spacing: -0.2px;
+}
+.md h1 {
+  font-size: 24px;
+  line-height: 32px;
+}
+.md h2 {
+  font-size: 20px;
+  line-height: 28px;
+}
+.md h3 {
+  font-size: 17px;
+  line-height: 26px;
+}
+.md h4 {
+  font-size: 16px;
+  line-height: 26px;
+}
+
+.md ul,
+.md ol {
+  margin: 0 0 16px;
+  padding-left: 24px;
+}
+.md li {
+  margin: 4px 0;
+}
+.md li > p {
+  margin: 0 0 8px;
+}
+.md li::marker {
+  color: var(--ui-muted);
+}
+
+.md blockquote {
+  margin: 0 0 16px;
+  padding: 2px 0 2px 16px;
+  color: var(--ui-muted);
+  border-left: 3px solid var(--c-dash);
+}
+.md blockquote > :last-child {
+  margin-bottom: 0;
+}
+
+.md hr {
+  margin: 24px 0;
+  border: none;
+  border-top: 1px solid var(--ui-border);
+}
+
+.md a {
+  color: inherit;
+  text-underline-offset: 3px;
+  text-decoration-thickness: 1px;
+  text-decoration-color: var(--ui-muted);
+}
+.md a:hover {
+  text-decoration-color: currentColor;
+}
+
+.md strong {
+  font-weight: 600;
+}
+
+.md :not(pre) > code {
+  padding: 1px 6px;
+  font-size: 0.875em;
+  border-radius: 6px;
+  background-color: var(--ui-fill);
+  border: 1px solid var(--ui-border);
+  font-family: var(--font-geist-mono, monospace);
+}
+
+.code-block {
+  margin: 0 0 16px;
+  overflow: hidden;
+  border-radius: 16px;
+  border: 1px solid var(--ui-border);
+}
+
+.code-head {
+  height: 36px;
+  display: flex;
+  padding: 0 6px 0 14px;
+  font-size: 12px;
+  align-items: center;
+  color: var(--ui-muted);
+  justify-content: space-between;
+  background-color: var(--ui-fill);
+  border-bottom: 1px solid var(--ui-border);
+  font-family: var(--font-geist-sans);
+}
+
+.code-head .tool-button {
+  height: 28px;
+  font-size: 12px;
+}
+
+.code-block pre {
+  margin: 0;
+  padding: 14px 16px;
+  overflow-x: auto;
+  font-size: 13.5px;
+  line-height: 22px;
+  tab-size: 2;
+  background-color: var(--c-surface);
+  font-family: var(--font-geist-mono, monospace);
+}
+
+.code-block code {
+  font: inherit;
+}
+
+.table-wrap {
+  margin: 0 0 16px;
+  overflow-x: auto;
+  border-radius: 16px;
+  border: 1px solid var(--ui-border);
+}
+
+.md table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+  line-height: 22px;
+}
+.md th,
+.md td {
+  padding: 8px 14px;
+  text-align: left;
+  border-bottom: 1px solid var(--ui-border);
+}
+.md tr:last-child td {
+  border-bottom: none;
+}
+.md th {
+  font-weight: 500;
+  white-space: nowrap;
+  color: var(--ui-muted);
+  background-color: var(--ui-fill);
+}
+
+/* ---------- Empty state ---------- */
+
+.empty {
+  gap: 10px;
+  display: flex;
+  min-height: calc(100dvh - var(--input-clearance, 300px) - 72px);
+  text-align: center;
+  align-items: center;
+  flex-direction: column;
+  justify-content: center;
+  animation: rise 0.4s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.empty img {
+  width: 44px;
+  height: 44px;
+  margin-bottom: 6px;
+}
+
+.empty h1 {
+  margin: 0;
+  font-size: 28px;
+  font-weight: 600;
+  line-height: 36px;
+  letter-spacing: -0.5px;
+  font-family: var(--font-geist-sans);
+}
+
+.empty p {
+  margin: 0;
+  font-size: 16px;
+  line-height: 26px;
+  color: var(--ui-muted);
+  font-family: var(--font-geist-sans);
+}
+
+.suggestions {
+  gap: 8px;
+  /* Each box is 25px narrower than a full half of the column (two boxes: 50px off the grid); the grid stays centered by .empty */
+  width: calc(100% - 50px);
+  display: grid;
+  margin-top: 22px;
+  grid-template-columns: 1fr 1fr;
+}
+
+@media (max-width: 600px) {
+  .suggestions {
+    /* One column: the single box is 25px narrower */
+    width: calc(100% - 25px);
+    grid-template-columns: 1fr;
+  }
+}
+
+.suggestion {
+  gap: 4px;
+  display: flex;
+  cursor: pointer;
+  padding: 12px 14px;
+  text-align: left;
+  align-items: flex-start;
+  border-radius: 16px;
+  flex-direction: column;
+  background-color: transparent;
+  border: 1px solid var(--ui-border);
+  font-family: var(--font-geist-sans);
+  transition:
+    background-color 0.15s ease,
+    transform 0.15s ease;
+}
+
+.suggestion:hover,
+.suggestion:focus-visible {
+  background-color: var(--ui-fill);
+}
+
+.suggestion strong {
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 20px;
+}
+
+.suggestion span {
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--ui-muted);
+}
+
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+
+/* A banner for problems that block everything (the key is missing) */
+.banner {
+  gap: 10px;
+  display: flex;
+  padding: 12px 16px;
+  font-size: 14px;
+  line-height: 22px;
+  margin-bottom: 24px;
+  align-items: flex-start;
+  border-radius: 16px;
+  border: 1px solid var(--c-warn);
+  background-color: color-mix(in srgb, var(--c-warn) 8%, transparent);
+  font-family: var(--font-geist-sans);
+}
+
+.banner svg {
+  margin-top: 3px;
+  flex-shrink: 0;
+  color: var(--c-warn);
+}
+
+.banner code {
+  font-size: 13px;
+  font-family: var(--font-geist-mono, monospace);
+}
+
+/* ---------- Jump to the newest message ---------- */
+
+.jump-latest {
+  left: 50%;
+  z-index: 120;
+  width: 36px;
+  height: 36px;
+  display: flex;
+  padding: 0;
+  cursor: pointer;
+  position: fixed;
+  align-items: center;
+  border-radius: 50%;
+  justify-content: center;
+  color: var(--c-text);
+  transform: translateX(-50%);
+  background-color: var(--c-surface);
+  border: 1px solid var(--ui-border);
+  bottom: calc(var(--input-clearance, 300px) - var(--input-fade) + 12px);
+  box-shadow:
+    0 2px 6px rgba(0, 0, 0, 0.05),
+    0 8px 20px rgba(0, 0, 0, 0.06);
+  animation: rise 0.2s ease-out;
+}
+
+.jump-latest:hover {
+  background-color: var(--ui-fill);
+}
+
+.sr-only {
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  position: absolute;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .collapsible,
+  .collapsible.open,
+  .chevron,
+  .reply-tools,
+  .suggestion {
+    transition: none;
+  }
+  .empty,
+  .jump-latest,
+  .typing i,
+  .md.streaming > :last-child::after {
+    animation: none;
+  }
+}
+
+/* ---------- Math (KaTeX) ---------- */
+
+/* KaTeX draws a little larger than the text around it; this keeps formulas level with it */
+.md .katex {
+  font-size: 1.05em;
+}
+
+/* A wide equation scrolls inside its own line instead of pushing the page sideways */
+.md .katex-display {
+  margin: 0 0 16px;
+  padding: 4px 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+}
+
+.md .katex-display > .katex {
+  font-size: 1.15em;
+  max-width: 100%;
+}
+
+.md .katex-display::-webkit-scrollbar {
+  height: 8px;
+}
+.md .katex-display::-webkit-scrollbar-thumb {
+  border-radius: 999px;
+  background-color: var(--c-thumb);
+}
+
+/* soft line breaks are kept in paragraphs (see .md p); a formula must never wrap at them */
+.md .katex {
+  white-space: nowrap;
+}
+
+/* A formula KaTeX could not read: its source, in the error color, still copyable */
+.md .katex-error {
+  color: var(--c-error);
+  font-family: var(--font-geist-mono, monospace);
+  font-size: 0.9em;
+}
+
+/* ---------- Tool calls (the reference harness's tool block) ---------- */
+
+/* ONE rounded block for the calls with nothing visible between them; a hairline between its rows. The text is the page's own (Inter, 16px), as in the reference. */
+.tool-calls {
+  margin: 16px 0 0;
+  padding: 0;
+  list-style: none;
+  overflow: hidden;
+  border-radius: 16px;
+  border: 1px solid var(--ui-border);
+}
+
+.tool-row {
+  padding: 8px 12px;
+}
+
+.tool-row + .tool-row {
+  border-top: 1px solid var(--ui-border);
+}
+
+/* The row's line: icon, the tool's name, what it was asked (quiet, one line), how it stands, how long, a chevron. No hover tint: the pointer says it opens. */
+.tool-head {
+  gap: 10px;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  border: none;
+  display: flex;
+  cursor: pointer;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  background: none;
+  position: relative;
+  align-items: center;
+}
+
+.tool-head:focus-visible {
+  outline: none;
+  border-radius: 6px;
+  box-shadow: 0 0 0 2px var(--ui-muted);
+}
+
+.tool-head > svg:first-child {
+  flex-shrink: 0;
+}
+
+.tool-name {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+.tool-query {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--ui-muted);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.tool-status,
+.tool-time {
+  flex-shrink: 0;
+  font-size: 13px;
+  color: var(--ui-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.tool-row[data-status="error"] > .tool-head .tool-status {
+  color: var(--c-error);
+}
+
+.tool-row[data-status="stopped"] > .tool-head .tool-status {
+  color: var(--c-warn);
+}
+
+/* A call that is still going: its name breathes (no spinner) */
+.tool-row[data-status="running"] > .tool-head .tool-name {
+  animation: tool-pulse 1.2s ease-in-out infinite;
+}
+
+@keyframes tool-pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.45;
+  }
+}
+
+/* A block inside an opened row (the helpers of a research): the same block, a little less round */
+.tool-calls.nested {
+  margin: 0;
+  border-radius: 12px;
+}
+
+/* How much an agent has done so far, quiet and on the right of its line; a narrow window has no room for it */
+.agent-counts {
+  flex-shrink: 0;
+  font-size: 13px;
+  color: var(--ui-muted);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 640px) {
+  .agent-counts {
+    display: none;
+  }
+}
+
+/* What an opened row shows: tinted boxes, each with a small label when there is more than one */
+.tool-body {
+  gap: 8px;
+  display: flex;
+  padding: 8px 0 4px;
+  flex-direction: column;
+}
+
+.tool-label {
+  margin: 4px 0 -4px;
+  font-size: 12px;
+  line-height: 18px;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+  color: var(--ui-muted);
+  font-family: var(--font-geist-sans);
+}
+
+.tool-label:first-child {
+  margin-top: 0;
+}
+
+/* The request or the result: one source line is one drawn line, and a long one scrolls sideways instead of folding */
+.tool-box {
+  margin: 0;
+  padding: 8px 12px;
+  overflow: auto;
+  max-height: 280px;
+  border-radius: 8px;
+  white-space: pre;
+  overflow-wrap: normal;
+  font-size: 13px;
+  line-height: 20px;
+  background-color: var(--ui-fill);
+  font-family: var(--font-geist-mono);
+}
+
+/* Prose (a research brief, its report) folds at the edge instead */
+.tool-box.wrap {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.tool-link {
+  width: fit-content;
+  font-size: 14px;
+  color: var(--c-text);
+  text-underline-offset: 3px;
+  font-family: var(--font-geist-sans);
+}
+
+/* Small spinners inside the research box */
+.tool-spin {
+  animation: tool-spin 0.9s linear infinite;
+}
+
+@keyframes tool-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tool-spin,
+  .tool-row[data-status="running"] > .tool-head .tool-name,
+  .rstep[data-status="running"] > .rstep-head .rstep-label {
+    animation: none;
+  }
+}

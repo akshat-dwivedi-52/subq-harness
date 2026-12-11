@@ -1,0 +1,329 @@
+"use client";
+
+import { CirclePlay, SkipForward, Trash2 } from "lucide-react";
+import { useEffect, useState } from "react";
+import type { PoolTool, RunSummary, ScheduledAction } from "@/lib/schedule";
+import {
+  actionSchedule,
+  buildPatch,
+  formFromAction,
+  formsEqual,
+  friendlyWhen,
+  momentOf,
+  scheduleSentence,
+  untilLabel,
+  validateForm,
+  whenLabel,
+} from "@/lib/schedule-form";
+import { AdvancedFields, WhatFields, WhenFields } from "./ActionFields";
+import { api } from "./api";
+import DeleteDialog from "./DeleteDialog";
+import Disclosure from "./Disclosure";
+import LatestResult from "./LatestResult";
+import RunsPanel from "./RunsPanel";
+import StateBadge, { stateOf } from "./StateBadge";
+
+/**
+ * One action: what it is doing, buttons for what can be done now (run it, skip a missed run, delete), every setting as an editable form, and its run history.
+ * Edits are held in the form until “Save changes”; only what changed is sent. If the action changes on the server meanwhile (a run finishes, the Main Agent edits it in a chat)
+ * and there is nothing unsaved, the form follows it; if there is something unsaved, the form is left alone.
+ */
+const ActionEditor = ({
+  action,
+  tools,
+  now,
+  onChanged,
+  onDeleted,
+}: {
+  action: ScheduledAction;
+  tools: PoolTool[];
+  now: Date;
+  onChanged: () => Promise<void>;
+  onDeleted: () => void;
+}) => {
+  const fresh = formFromAction(action, now);
+  const freshKey = JSON.stringify(fresh);
+  const [base, setBase] = useState(fresh);
+  const [form, setForm] = useState(fresh);
+  const [seen, setSeen] = useState(freshKey);
+  const [attempted, setAttempted] = useState(false);
+  const [busy, setBusy] = useState<"save" | "run" | "skip" | undefined>();
+  const [error, setError] = useState<string | undefined>();
+  const [saved, setSaved] = useState<string | undefined>();
+  const [deleting, setDeleting] = useState(false);
+  const [lastRuns, setLastRuns] = useState<RunSummary[] | undefined>();
+
+  const dirty = !formsEqual(base, form);
+  // The action changed on the server: show it, unless the form has edits that are not saved yet.
+  if (seen !== freshKey) {
+    setSeen(freshKey);
+    if (!dirty) {
+      setBase(fresh);
+      setForm(fresh);
+    }
+  }
+
+  // Whether it has any past results decides if the delete dialog offers to delete them.
+  useEffect(() => {
+    let cancelled = false;
+    api
+      .runs(action.id)
+      .then((r) => {
+        if (!cancelled) setLastRuns(r.runs);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [action.id]);
+
+  const state = stateOf(action);
+  const errors = attempted
+    ? validateForm(form, { kind: "edit", original: action, base }, now)
+    : {};
+  // The SDK refuses schedule changes while a run is going.
+  const scheduleLocked = state === "running";
+
+  const guard = async (
+    what: "save" | "run" | "skip",
+    work: () => Promise<void>,
+  ) => {
+    setBusy(what);
+    setError(undefined);
+    setSaved(undefined);
+    try {
+      await work();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(undefined);
+    }
+  };
+
+  const save = () =>
+    guard("save", async () => {
+      setAttempted(true);
+      if (
+        Object.keys(
+          validateForm(form, { kind: "edit", original: action, base }, now),
+        ).length > 0
+      )
+        return;
+      const { patch, changed } = buildPatch(base, form, now);
+      if (changed.length === 0) return;
+      const { action: next } = await api.update(action.id, patch);
+      const after = formFromAction(next, now);
+      setBase(after);
+      setForm(after);
+      setSeen(JSON.stringify(after));
+      setAttempted(false);
+      setSaved(`Saved: ${changed.join(", ")}.`);
+      await onChanged();
+    });
+
+  const change = (c: Partial<typeof form>) => {
+    setSaved(undefined);
+    setForm((f) => ({ ...f, ...c }));
+  };
+
+  const discard = () => {
+    setForm(base);
+    setAttempted(false);
+    setError(undefined);
+  };
+
+  return (
+    <div className="detail">
+      <header className="detail-head">
+        <div>
+          <h2>{action.name}</h2>
+          <p className="detail-sub">
+            <StateBadge action={action} />
+            <span>{actionSchedule(action, now)}</span>
+          </p>
+        </div>
+        <div className="detail-actions">
+          <button
+            type="button"
+            className="btn"
+            disabled={busy !== undefined || state === "running"}
+            onClick={() =>
+              void guard("run", async () => {
+                await api.run(action.id);
+                await onChanged();
+              })
+            }
+          >
+            <CirclePlay size={15} strokeWidth={1.75} />
+            Run now
+          </button>
+          <button
+            type="button"
+            className="btn danger-ghost"
+            onClick={() => setDeleting(true)}
+          >
+            <Trash2 size={15} strokeWidth={1.75} />
+            Delete
+          </button>
+        </div>
+      </header>
+
+      {state === "missed" && (
+        <div className="notice-bar warn" role="status">
+          <p>
+            <strong>Missed.</strong> The app was not running at the delivery
+            time ({whenLabel(action.nextDeliverAt)}). Run it now, or skip it and
+            wait for the next time.
+          </p>
+          <button
+            type="button"
+            className="btn"
+            disabled={busy !== undefined}
+            onClick={() =>
+              void guard("skip", async () => {
+                await api.skip(action.id);
+                await onChanged();
+              })
+            }
+          >
+            <SkipForward size={15} strokeWidth={1.75} />
+            Skip
+          </button>
+        </div>
+      )}
+
+      <section className="overview" aria-label="Overview">
+        <p className="overview-next">
+          {state === "running" ? (
+            <>
+              <strong>Running now.</strong> Started{" "}
+              {friendlyWhen(action.current?.cookStartedAt, now, {
+                inSentence: true,
+              })}
+              .
+            </>
+          ) : state === "done" ? (
+            <>
+              <strong>Finished.</strong> It ran once, as planned. Change its
+              time below to schedule it again.
+            </>
+          ) : state === "missed" ? (
+            <>
+              <strong>Was due</strong>{" "}
+              {friendlyWhen(action.nextDeliverAt, now, { inSentence: true })}.
+            </>
+          ) : (
+            <>
+              <strong>Next run</strong>{" "}
+              {friendlyWhen(action.nextDeliverAt, now, { inSentence: true })}
+              {momentOf(action.nextDeliverAt) && (
+                <span className="muted">
+                  {" "}
+                  ·{" "}
+                  {untilLabel(
+                    (momentOf(action.nextDeliverAt)?.getTime() ?? 0) -
+                      now.getTime(),
+                  )}
+                </span>
+              )}
+            </>
+          )}
+        </p>
+        <LatestResult action={action} now={now} />
+      </section>
+
+      <section className="sections" aria-label="Settings">
+        {scheduleLocked && (
+          <p className="field-hint">
+            A run is going, so the time settings are locked until it finishes.
+          </p>
+        )}
+        <Disclosure
+          title="What it does"
+          summary={form.task.trim().slice(0, 70) || "—"}
+          open={Boolean(errors.name || errors.task || errors.instructions)}
+        >
+          <WhatFields form={form} onChange={change} errors={errors} showAll />
+        </Disclosure>
+        <Disclosure
+          title="When"
+          summary={scheduleSentence(form, now)}
+          open={Boolean(errors.deliver || errors.every)}
+        >
+          <WhenFields
+            form={form}
+            onChange={change}
+            errors={errors}
+            now={now}
+            locked={scheduleLocked}
+          />
+        </Disclosure>
+        <Disclosure
+          title="Advanced"
+          summary="head start, tools, retries, time limit…"
+          open={Boolean(
+            errors.lead || errors.retries || errors.limit || errors.onMissed,
+          )}
+        >
+          <AdvancedFields
+            form={form}
+            onChange={change}
+            errors={errors}
+            tools={tools}
+            mode="edit"
+            locked={scheduleLocked}
+            showPrompt={false}
+          />
+        </Disclosure>
+      </section>
+
+      <footer
+        className={`detail-foot sticky${dirty || error || saved ? " show" : ""}`}
+      >
+        {error && (
+          <p className="form-error" role="alert">
+            {error}
+          </p>
+        )}
+        {saved && !dirty && <p className="form-ok">{saved}</p>}
+        {dirty && (
+          <>
+            <button
+              type="button"
+              className="btn"
+              onClick={discard}
+              disabled={busy === "save"}
+            >
+              Discard
+            </button>
+            <button
+              type="button"
+              className="btn primary"
+              onClick={() => void save()}
+              disabled={busy === "save"}
+            >
+              {busy === "save" ? "Saving…" : "Save changes"}
+            </button>
+          </>
+        )}
+      </footer>
+
+      <RunsPanel action={action} />
+
+      {deleting && (
+        <DeleteDialog
+          action={action}
+          hasRuns={(lastRuns?.length ?? 0) > 0 || action.lastRun !== undefined}
+          onClose={() => setDeleting(false)}
+          onDeleted={() => {
+            setDeleting(false);
+            void onChanged();
+            onDeleted();
+          }}
+        />
+      )}
+    </div>
+  );
+};
+
+export default ActionEditor;

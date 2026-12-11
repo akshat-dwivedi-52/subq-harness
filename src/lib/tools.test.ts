@@ -1,0 +1,266 @@
+import { describe, expect, test } from "bun:test";
+import type { ToolCallInfo } from "./protocol";
+import {
+  ARG_STRING_MAX,
+  clipArgs,
+  clipText,
+  describeTool,
+  RESULT_MAX,
+  resultText,
+} from "./tools";
+
+const call = (over: Partial<ToolCallInfo>): ToolCallInfo => ({
+  id: "c1",
+  name: "t",
+  args: {},
+  status: "done",
+  ...over,
+});
+
+describe("describeTool: scheduled_actions", () => {
+  const record = JSON.stringify({
+    id: "daily-brief-ab12cd",
+    name: "Daily brief",
+    schedule: { repeatEvery: "01:00:00" },
+    nextDeliverAt: "2026-12-12T07:00:00",
+  });
+  const create = {
+    command: "create",
+    scheduled_action: { name: "Daily brief" },
+  };
+
+  test("the name and icon are the same whatever the state", () => {
+    for (const status of ["running", "done", "error", "stopped"] as const) {
+      const row = describeTool(
+        call({ name: "scheduled_actions", args: create, status }),
+      );
+      expect(row.name).toBe("Schedule");
+      expect(row.icon).toBe("clock");
+    }
+  });
+
+  test("a finished create gives the action, when it first runs and how often, and links to it", () => {
+    expect(
+      describeTool(
+        call({ name: "scheduled_actions", args: create, result: record }),
+      ),
+    ).toEqual({
+      name: "Schedule",
+      icon: "clock",
+      query: "Create “Daily brief” · next run Dec 12, 7:00 AM · every day",
+      actionId: "daily-brief-ab12cd",
+    });
+  });
+
+  test("while it runs the line uses the name the model gave and shows no times yet", () => {
+    const row = describeTool(
+      call({ name: "scheduled_actions", args: create, status: "running" }),
+    );
+    expect(row.query).toBe("Create “Daily brief”");
+  });
+
+  test("a failed create keeps the line, has no link and no times", () => {
+    const row = describeTool(
+      call({
+        name: "scheduled_actions",
+        args: create,
+        status: "error",
+        result: "create has 1 problem",
+      }),
+    );
+    expect(row.query).toBe("Create “Daily brief”");
+    expect(row.actionId).toBeUndefined();
+  });
+
+  test("weekly and multi-unit gaps read as words; a one-shot has no repeat", () => {
+    const withGap = (gap: string) =>
+      describeTool(
+        call({
+          name: "scheduled_actions",
+          args: create,
+          result: JSON.stringify({
+            id: "x-abc123",
+            name: "X",
+            nextDeliverAt: "2026-12-12T07:00:00",
+            schedule: { repeatEvery: gap },
+          }),
+        }),
+      ).query;
+    expect(withGap("07:00:00")).toContain("every 7 days");
+    expect(withGap("00:12:00")).toContain("every 12 hours");
+    expect(withGap("01:02:00")).toContain("every 1 day 2 hours");
+    const once = describeTool(
+      call({
+        name: "scheduled_actions",
+        args: create,
+        result: JSON.stringify({
+          id: "x-abc123",
+          name: "X",
+          nextDeliverAt: "2026-12-12T07:00:00",
+        }),
+      }),
+    );
+    expect(once.query).toBe("Create “X” · next run Dec 12, 7:00 AM");
+  });
+
+  test("list, delete, run_now and skip have their own words; delete has no link", () => {
+    const row = (args: Record<string, unknown>, result?: string) =>
+      describeTool(
+        call({
+          name: "scheduled_actions",
+          args,
+          ...(result ? { result } : {}),
+        }),
+      );
+    expect(row({ command: "list" }).query).toBe("List actions");
+    expect(
+      row({ command: "delete", id: "daily-brief-ab12cd" }, record),
+    ).toMatchObject({ query: "Delete “Daily brief”" });
+    expect(
+      row({ command: "delete", id: "daily-brief-ab12cd" }, record).actionId,
+    ).toBeUndefined();
+    expect(
+      row({ command: "run_now", id: "daily-brief-ab12cd" }, record).query,
+    ).toMatch(/^Run now “Daily brief”/);
+    expect(
+      row({ command: "skip", id: "daily-brief-ab12cd" }, record).query,
+    ).toMatch(/^Skip “Daily brief”/);
+  });
+
+  test("a result that was cut (not valid JSON) still gives a line from the arguments", () => {
+    const row = describeTool(
+      call({
+        name: "scheduled_actions",
+        args: { command: "update", id: "daily-brief-ab12cd" },
+        result:
+          '{"id":"daily-brief-ab12cd","name":"Dai\n… (900 more characters not shown)',
+      }),
+    );
+    expect(row.query).toBe("Update daily-brief-ab12cd");
+    expect(row.actionId).toBe("daily-brief-ab12cd");
+  });
+});
+
+describe("describeTool: the research call", () => {
+  const brief = {
+    task: "Compare   Rust and Go for a CLI tool:\nstartup time, binary size, ecosystem. 2024 onward.",
+  };
+
+  test("it is 'Deep research' in every state, with the brief on one line", () => {
+    for (const status of ["running", "done", "error", "stopped"] as const) {
+      expect(
+        describeTool(call({ name: "deep-research", args: brief, status })),
+      ).toEqual({
+        name: "Deep research",
+        icon: "research",
+        query:
+          "Compare Rust and Go for a CLI tool: startup time, binary size, ecosystem. 2024 onward.",
+      });
+    }
+  });
+
+  test("a long brief is cut for the row, and a missing one leaves an empty line", () => {
+    expect(
+      describeTool(
+        call({ name: "deep-research", args: { task: "x".repeat(500) } }),
+      ).query,
+    ).toHaveLength(200);
+    expect(describeTool(call({ name: "deep-research", args: {} })).query).toBe(
+      "",
+    );
+  });
+});
+
+describe("describeTool: other tools", () => {
+  test("the clock shows the time it returned, once it has", () => {
+    expect(
+      describeTool(
+        call({
+          name: "get_datetime",
+          result: "Friday, December 11, 2026, 9:41 AM",
+        }),
+      ),
+    ).toEqual({
+      name: "Clock",
+      icon: "clock",
+      query: "Friday, December 11, 2026, 9:41 AM",
+    });
+    expect(
+      describeTool(call({ name: "get_datetime", status: "running" })).query,
+    ).toBe("");
+    expect(
+      describeTool(
+        call({ name: "get_datetime", status: "error", result: "boom" }),
+      ).query,
+    ).toBe("");
+  });
+
+  test("web tools get their own names and the globe", () => {
+    expect(
+      describeTool(
+        call({ name: "web_search", args: { query: "rust async runtimes" } }),
+      ),
+    ).toEqual({
+      name: "Web search",
+      icon: "globe",
+      query: "rust async runtimes",
+    });
+    expect(
+      describeTool(
+        call({ name: "web_fetch", args: { url: "https://example.com/a" } }),
+      ),
+    ).toEqual({
+      name: "Fetch page",
+      icon: "globe",
+      query: "https://example.com/a",
+    });
+  });
+
+  test("an unknown tool is named as it is, with its most telling argument as the line", () => {
+    expect(
+      describeTool(call({ name: "lookup_user", args: { id: "u-42" } })),
+    ).toEqual({ name: "lookup_user", icon: "tool", query: "u-42" });
+    expect(
+      describeTool(call({ name: "lookup_user", args: { depth: 3 } })).query,
+    ).toBe("");
+    expect(
+      describeTool(call({ name: "t", args: { query: "  two\nlines  " } }))
+        .query,
+    ).toBe("two lines");
+  });
+});
+
+describe("clipping", () => {
+  test("text that fits is untouched; longer text is cut with a note that counts what is missing", () => {
+    expect(clipText("short", 10)).toBe("short");
+    const cut = clipText("x".repeat(25), 10);
+    expect(cut.startsWith("x".repeat(10))).toBe(true);
+    expect(cut).toContain("15 more characters");
+  });
+
+  test("clipArgs cuts long strings at any depth and never changes the original", () => {
+    const original = {
+      doc: "y".repeat(ARG_STRING_MAX + 500),
+      nested: { list: ["z".repeat(ARG_STRING_MAX + 1), "ok"] },
+      n: 3,
+    };
+    const clipped = clipArgs(original) as typeof original;
+    expect(clipped.doc.length).toBeLessThan(ARG_STRING_MAX + 80);
+    expect(clipped.nested.list[0]?.length).toBeLessThan(ARG_STRING_MAX + 80);
+    expect(clipped.nested.list[1]).toBe("ok");
+    expect(clipped.n).toBe(3);
+    expect(original.doc.length).toBe(ARG_STRING_MAX + 500);
+  });
+
+  test("results: strings as they are, objects as indented JSON, undefined as empty, long ones cut", () => {
+    expect(resultText("plain")).toBe("plain");
+    expect(resultText({ a: 1 })).toBe('{\n  "a": 1\n}');
+    expect(resultText(undefined)).toBe("");
+    expect(resultText("q".repeat(RESULT_MAX + 100)).length).toBeLessThan(
+      RESULT_MAX + 80,
+    );
+    const circular: Record<string, unknown> = {};
+    circular.self = circular;
+    expect(typeof resultText(circular)).toBe("string");
+  });
+});

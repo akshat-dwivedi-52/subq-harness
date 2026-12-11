@@ -1,0 +1,943 @@
+/* Animatable fade sizes for the textarea's top/bottom edge dissolve (see .textarea-container) */
+@property --fade-top {
+  syntax: "<length>";
+  inherits: true;
+  initial-value: 0px;
+}
+
+@property --fade-bottom {
+  syntax: "<length>";
+  inherits: true;
+  initial-value: 0px;
+}
+
+/* Anchors the add drawer to the box, so it keeps sitting above it at any height.
+   Shared surface tokens (same values as the tool-call blocks): 24px outer shells (input box, drawers and tool-call blocks), 16px inner elements,
+   1px hairlines, fills and muted text (colors come from the theme variables in ai.css). Inner radius = outer radius - 8px padding (concentric). */
+.input-box-wrapper {
+  position: relative;
+  --ui-radius: 24px;
+  --ui-radius-inner: 16px;
+  --ui-row-height: 40px;
+  /* Tallest the box gets (when expanded); on a short window it leaves room for the top bar */
+  --box-max: min(723px, calc(100dvh - 140px));
+}
+
+.add-drawer,
+.model-drawer {
+  left: 0px;
+  z-index: 5;
+  opacity: 0;
+  width: min(722px, calc(100vw - 32px));
+  padding: 8px;
+  min-width: 0;
+  user-select: none;
+  position: absolute;
+  visibility: hidden;
+  border-radius: var(--ui-radius);
+  pointer-events: none;
+  box-sizing: border-box;
+  bottom: calc(100% + 12px);
+  transform: translateY(4px);
+  border: 1px solid var(--ui-border);
+  background-color: var(--c-surface);
+  transition:
+    opacity 0.15s ease,
+    transform 0.15s ease,
+    visibility 0.15s;
+}
+
+.add-drawer.open,
+.model-drawer.open {
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+  transform: translateY(0);
+}
+
+.add-drawer .row,
+.model-drawer .row {
+  width: 100%;
+  display: flex;
+  border: none;
+  cursor: pointer;
+  color: inherit;
+  text-align: left;
+  padding: 0 10px;
+  align-items: center;
+  box-sizing: border-box;
+  height: var(--ui-row-height);
+  background-color: transparent;
+  border-radius: var(--ui-radius-inner);
+}
+
+.add-drawer .row:hover,
+.model-drawer .row:hover {
+  background-color: var(--ui-fill);
+}
+
+.add-drawer .row .extra-info,
+.model-drawer .row .extra-info {
+  gap: 12px;
+  display: flex;
+  margin-left: 16px;
+  align-items: center;
+
+  p,
+  span {
+    margin: 0;
+    font-size: 16px;
+    line-height: 26px;
+    font-family: var(--font-geist-sans);
+  }
+
+  span {
+    color: var(--ui-muted);
+  }
+}
+
+/* Model drawer: same surface as the add drawer, but it lives inside the right-side strip (inset 8px from
+   the box's padding edge + 1px border), so -9px lines its right edge up with the box's outer edge, just
+   as the add drawer's left edge lines up with the box's left edge */
+.model-drawer {
+  left: auto;
+  right: -9px;
+  width: min(360px, calc(100vw - 32px));
+  /* It floats over the equally white input box, so a soft shadow (not a new color) separates the two */
+  box-shadow:
+    0 2px 6px rgba(0, 0, 0, 0.04),
+    0 12px 32px rgba(0, 0, 0, 0.05);
+}
+
+/* Both drawers share the same 40px rows (the model rows are buttons, hence the reset above) */
+.model-drawer .row[aria-selected="true"] {
+  background-color: var(--ui-fill);
+}
+
+/* Names and descriptions stay on one line (a long description is cut with an ellipsis) so no row ever grows taller */
+.model-drawer .row .extra-info {
+  min-width: 0;
+  white-space: nowrap;
+
+  p {
+    flex-shrink: 0;
+  }
+
+  span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+}
+
+/* The check's slot is always reserved (just hidden when unselected), so selecting a row never shifts its text */
+.model-drawer .row .selected-check {
+  flex-shrink: 0;
+  color: var(--c-text);
+  margin-left: auto;
+  padding-left: 12px;
+  box-sizing: content-box;
+}
+
+.model-drawer .row[aria-selected="false"] .selected-check {
+  visibility: hidden;
+}
+
+/* Thinking level: a divider, a muted label and a segmented control; the label shares the rows' 10px text inset */
+.model-drawer .thinking-level {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--ui-border);
+}
+
+.model-drawer .thinking-label {
+  margin: 0;
+  height: 32px;
+  display: flex;
+  color: var(--ui-muted);
+  font-size: 16px;
+  padding: 0 10px;
+  line-height: 26px;
+  align-items: center;
+  font-family: var(--font-geist-sans);
+}
+
+/* Same 40px rhythm as the rows: 4px track padding + 32px segments; 16px track, 12px segments (concentric) */
+.model-drawer .level-options {
+  gap: 2px;
+  padding: 4px;
+  display: flex;
+  border-radius: var(--ui-radius-inner);
+  box-sizing: border-box;
+  background-color: var(--ui-fill);
+}
+
+.model-drawer .level-option {
+  flex: 1;
+  height: 32px;
+  padding: 0 4px;
+  border: none;
+  cursor: pointer;
+  color: var(--ui-muted);
+  font-size: 14px;
+  line-height: 20px;
+  border-radius: 12px;
+  background-color: transparent;
+  font-family: var(--font-geist-sans);
+  transition:
+    background-color 0.15s ease,
+    color 0.15s ease;
+}
+
+.model-drawer .level-option:hover {
+  color: var(--c-text);
+}
+
+.model-drawer .level-option[aria-pressed="true"] {
+  color: var(--c-text);
+  background-color: var(--c-raised);
+  box-shadow:
+    0 0 0 1px var(--ui-border),
+    0 1px 2px rgba(0, 0, 0, 0.04);
+}
+
+.input-box {
+  width: min(722px, calc(100vw - 32px));
+  height: auto;
+  display: flex;
+  min-height: 134px;
+  max-height: var(--box-max);
+  position: relative;
+  border-radius: var(--ui-radius);
+  padding-bottom: 52px;
+  box-sizing: border-box;
+  flex-direction: column;
+  border: 1px solid var(--ui-border);
+  background-color: var(--c-surface);
+  /* box-shadow: 0 1px 2px rgba(0, 0, 0, 0.03), 0 8px 24px rgba(0, 0, 0, 0.04); */
+  transition: transform 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+/* Drop zone: while files are dragged anywhere over the page, a dashed overlay covers the box;
+   hovering the box itself tightens it up (slight lift, darker dashes, tinted fill) */
+.input-box.drag-over {
+  transform: scale(1.01);
+}
+
+.input-box .drop-overlay {
+  inset: 8px;
+  z-index: 4;
+  opacity: 0;
+  display: flex;
+  position: absolute;
+  visibility: hidden;
+  align-items: center;
+  border-radius: var(--ui-radius-inner);
+  pointer-events: none;
+  justify-content: center;
+  box-sizing: border-box;
+  border: 1.5px dashed var(--c-dash);
+  background-color: color-mix(in srgb, var(--c-surface) 94%, transparent);
+  transition:
+    opacity 0.2s ease,
+    visibility 0.2s,
+    background-color 0.2s ease,
+    border-color 0.2s ease;
+}
+
+.input-box.dragging .drop-overlay {
+  opacity: 1;
+  visibility: visible;
+}
+
+.input-box.drag-over .drop-overlay {
+  border-color: var(--ui-muted);
+  background-color: color-mix(in srgb, var(--ui-fill) 96%, transparent);
+}
+
+.input-box .drop-content {
+  display: flex;
+  text-align: center;
+  align-items: center;
+  flex-direction: column;
+  transform: translateY(6px) scale(0.98);
+  transition: transform 0.25s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.input-box .drop-title,
+.input-box .drop-hint {
+  margin: 0;
+  font-size: 16px;
+  line-height: 26px;
+  font-family: var(--font-geist-sans);
+}
+
+.input-box .drop-hint {
+  color: var(--ui-muted);
+}
+
+.input-box.dragging .drop-content {
+  transform: none;
+}
+
+.input-box .drop-icon {
+  width: 40px;
+  height: 40px;
+  display: flex;
+  color: var(--c-text);
+  margin-bottom: 8px;
+  align-items: center;
+  border-radius: 50%;
+  justify-content: center;
+  background-color: var(--c-raised);
+  border: 1px solid var(--ui-border);
+  transition: transform 0.25s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.input-box.drag-over .drop-icon {
+  transform: translateY(-3px);
+}
+
+.input-box .files-input-area {
+  gap: 8px;
+  display: flex;
+  overflow-x: auto;
+  flex-wrap: nowrap;
+  min-height: 12px;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+  /* 36px of top padding doubles as a lane for the hover name label; the negative margin cancels the extra 24px so the tiles still start 12px below the box's top edge */
+  padding: 36px 0 16px 12px;
+  margin-top: -24px;
+  /* border: 1px solid #000; */
+}
+
+/* Trailing spacer so the last tile keeps 12px of end inset (4px + the 8px gap) */
+.input-box .files-input-area::after {
+  content: "";
+  flex: 0 0 4px;
+}
+
+/* Scrollable, but with no visible scrollbar */
+.input-box .files-input-area::-webkit-scrollbar {
+  display: none;
+}
+
+/* Empty: leaves just the 12px gap above the textarea */
+.input-box .files-input-area:empty {
+  padding: 0;
+  margin-top: 0;
+}
+
+.input-box .files-input-area .attached-file {
+  width: 80px;
+  height: 80px;
+  flex-shrink: 0;
+  position: relative;
+  border-radius: var(--ui-radius-inner);
+  border: 1px solid var(--ui-border);
+}
+
+/* New tiles pop in; removed ones shrink and fade before the box closes the gap */
+.input-box .files-input-area .attached-file {
+  animation: file-in 0.24s cubic-bezier(0.2, 0.8, 0.2, 1);
+  transition:
+    opacity 0.16s ease,
+    transform 0.16s ease;
+}
+
+.input-box .files-input-area .attached-file.removing {
+  opacity: 0;
+  transform: scale(0.85);
+  pointer-events: none;
+}
+
+@keyframes file-in {
+  from {
+    opacity: 0;
+    transform: scale(0.85);
+  }
+}
+
+/* Import status: a veil over the tile with a progress ring (or a failure mark) until the file is ready */
+.input-box .files-input-area .attached-file .import-status {
+  inset: 0;
+  opacity: 0;
+  gap: 2px;
+  display: flex;
+  color: var(--c-text);
+  position: absolute;
+  align-items: center;
+  border-radius: 15px;
+  pointer-events: none;
+  flex-direction: column;
+  justify-content: center;
+  background-color: color-mix(in srgb, var(--c-surface) 80%, transparent);
+  transition: opacity 0.25s ease;
+  font-family: var(--font-geist-sans);
+}
+
+.input-box .files-input-area .attached-file.importing .import-status,
+.input-box .files-input-area .attached-file.failed .import-status {
+  opacity: 1;
+}
+
+.input-box .files-input-area .attached-file .import-status span {
+  font-size: 11px;
+  line-height: 15px;
+}
+
+.input-box .files-input-area .attached-file .import-progress {
+  width: 44px;
+  height: 44px;
+  display: flex;
+  position: relative;
+  align-items: center;
+  justify-content: center;
+
+  svg {
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    position: absolute;
+    transform: rotate(-90deg);
+  }
+
+  circle {
+    fill: none;
+    stroke-width: 3;
+  }
+
+  .track {
+    stroke: var(--c-track);
+  }
+
+  .bar {
+    stroke: var(--c-text);
+    stroke-linecap: round;
+    transition: stroke-dashoffset 0.2s linear;
+  }
+
+  span {
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+/* Round the preview itself so the hover name label can float above the tile. It fills the tile's inside (inside the 1px
+   border, hence 15px = 16px - 1px) and is cropped from the centre, never stretched, whatever shape the picture has */
+.input-box .files-input-area .attached-file img {
+  width: 100%;
+  height: 100%;
+  display: block;
+  object-fit: cover;
+  border-radius: 15px;
+}
+
+/* Non-image files: same tile size, plain background with a centered type icon */
+.input-box .files-input-area .attached-file.document,
+.input-box .files-input-area .attached-file.video {
+  display: flex;
+  color: var(--c-text);
+  align-items: center;
+  justify-content: center;
+  background-color: var(--ui-fill);
+}
+
+/* Remove badge: fades in over the file's top-right corner on hover (or keyboard focus) */
+.input-box .files-input-area .attached-file .remove-file {
+  top: 4px;
+  right: 4px;
+  width: 20px;
+  height: 20px;
+  opacity: 0;
+  display: flex;
+  padding: 0;
+  color: var(--c-text);
+  border: none;
+  cursor: pointer;
+  position: absolute;
+  transform: scale(0.9);
+  align-items: center;
+  border-radius: 50%;
+  justify-content: center;
+  pointer-events: none;
+  background-color: var(--c-raised);
+  transition:
+    opacity 0.15s ease,
+    transform 0.15s ease,
+    background-color 0.15s ease;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.16);
+}
+
+.input-box .files-input-area .attached-file:hover .remove-file,
+.input-box .files-input-area .attached-file:focus-within .remove-file {
+  opacity: 1;
+  transform: scale(1);
+  pointer-events: auto;
+}
+
+.input-box .files-input-area .attached-file .remove-file:hover {
+  background-color: var(--ui-fill);
+}
+
+/* Name label: dark pill anchored above the tile, fades in on hover (or keyboard focus).
+   Its width is capped to the tile's so horizontal scrolling can never clip it. */
+.input-box .files-input-area .attached-file .file-name {
+  left: 50%;
+  bottom: calc(100% + 6px);
+  z-index: 3;
+  overflow: hidden;
+  position: absolute;
+  max-width: 80px;
+  box-sizing: border-box;
+  white-space: nowrap;
+  opacity: 0;
+  padding: 4px 8px;
+  color: var(--c-bg);
+  font-size: 11px;
+  line-height: 15px;
+  border-radius: 6px;
+  text-overflow: ellipsis;
+  pointer-events: none;
+  transform: translate(-50%, 2px);
+  background-color: var(--c-text);
+  font-family: var(--font-geist-sans);
+  transition:
+    opacity 0.15s ease,
+    transform 0.15s ease;
+}
+
+.input-box .files-input-area .attached-file:hover .file-name,
+.input-box .files-input-area .attached-file:focus-within .file-name {
+  opacity: 1;
+  transform: translate(-50%, 0);
+}
+
+.circle-button {
+  width: 36px;
+  height: 36px;
+  display: flex;
+  padding: 0;
+  outline: none;
+  cursor: pointer;
+  border: none;
+  border-radius: 50%;
+  align-items: center;
+  justify-content: center;
+  background-color: transparent;
+  /* border: 1px solid #f0f0f0; */
+}
+
+.circle-button:hover {
+  background-color: var(--ui-fill);
+}
+
+.input-box .textarea-container {
+  outline: none;
+  position: relative;
+  /* 8px bottom padding + the 8px padding of the configurations strip = 16px below the text */
+  padding: 0 18px 8px 18px;
+  /* border: 1px solid var(--c-text); */
+
+  textarea {
+    width: 100%;
+    height: 26px;
+    display: block;
+    min-height: 26px;
+    /* Collapsed: auto-grows up to 5 lines (5 × 26px), beyond that it scrolls and the expand button appears */
+    max-height: 130px;
+    padding: 0;
+    resize: none;
+    border: none;
+    outline: none;
+    color: var(--c-text);
+    caret-color: var(--c-text);
+    background-color: transparent;
+    font-size: 16px;
+    overflow-y: auto;
+    line-height: 26px;
+    scrollbar-width: none;
+    letter-spacing: -0.2px;
+    box-sizing: border-box;
+    -ms-overflow-style: none;
+    font-family: var(--font-inter);
+  }
+
+  textarea::-webkit-scrollbar {
+    display: none;
+  }
+
+  /* Faded edges: the text itself dissolves (a mask, not white covers), so there is no visible edge and it
+     works on any background. --fade-top / --fade-bottom animate from 0 to 28px while content is hidden
+     above/below the visible lines; each side uses 7 eased stops approximating a smoothstep curve. */
+  transition:
+    --fade-top 0.22s cubic-bezier(0.4, 0, 0.2, 1),
+    --fade-bottom 0.22s cubic-bezier(0.4, 0, 0.2, 1);
+
+  &.fade-top {
+    --fade-top: 28px;
+  }
+  &.fade-bottom {
+    --fade-bottom: 28px;
+  }
+
+  textarea {
+    -webkit-mask-image: linear-gradient(
+      to bottom,
+      rgba(0, 0, 0, 0) 0,
+      rgba(0, 0, 0, 0.06) calc(var(--fade-top) * 0.15),
+      rgba(0, 0, 0, 0.22) calc(var(--fade-top) * 0.3),
+      rgba(0, 0, 0, 0.5) calc(var(--fade-top) * 0.5),
+      rgba(0, 0, 0, 0.78) calc(var(--fade-top) * 0.7),
+      rgba(0, 0, 0, 0.94) calc(var(--fade-top) * 0.85),
+      #000 var(--fade-top),
+      #000 calc(100% - var(--fade-bottom)),
+      rgba(0, 0, 0, 0.94) calc(100% - var(--fade-bottom) * 0.85),
+      rgba(0, 0, 0, 0.78) calc(100% - var(--fade-bottom) * 0.7),
+      rgba(0, 0, 0, 0.5) calc(100% - var(--fade-bottom) * 0.5),
+      rgba(0, 0, 0, 0.22) calc(100% - var(--fade-bottom) * 0.3),
+      rgba(0, 0, 0, 0.06) calc(100% - var(--fade-bottom) * 0.15),
+      rgba(0, 0, 0, 0) 100%
+    );
+    mask-image: linear-gradient(
+      to bottom,
+      rgba(0, 0, 0, 0) 0,
+      rgba(0, 0, 0, 0.06) calc(var(--fade-top) * 0.15),
+      rgba(0, 0, 0, 0.22) calc(var(--fade-top) * 0.3),
+      rgba(0, 0, 0, 0.5) calc(var(--fade-top) * 0.5),
+      rgba(0, 0, 0, 0.78) calc(var(--fade-top) * 0.7),
+      rgba(0, 0, 0, 0.94) calc(var(--fade-top) * 0.85),
+      #000 var(--fade-top),
+      #000 calc(100% - var(--fade-bottom)),
+      rgba(0, 0, 0, 0.94) calc(100% - var(--fade-bottom) * 0.85),
+      rgba(0, 0, 0, 0.78) calc(100% - var(--fade-bottom) * 0.7),
+      rgba(0, 0, 0, 0.5) calc(100% - var(--fade-bottom) * 0.5),
+      rgba(0, 0, 0, 0.22) calc(100% - var(--fade-bottom) * 0.3),
+      rgba(0, 0, 0, 0.06) calc(100% - var(--fade-bottom) * 0.15),
+      rgba(0, 0, 0, 0) 100%
+    );
+  }
+}
+
+/* Expanded (via the top-right button): the box locks to its full max height and the textarea fills it */
+.input-box.expanded {
+  height: var(--box-max);
+}
+
+.input-box.expanded .textarea-container {
+  min-height: 0;
+  flex: 1;
+}
+
+.input-box.expanded .textarea-container textarea {
+  /* Fills the animating container so the text window shrinks/grows together with the box */
+  height: 100%;
+  /* The box's max height - 16px (files area) - 8px (textarea bottom padding) - 52px (configurations strip) - 2px (borders) */
+  max-height: calc(var(--box-max) - 78px);
+}
+
+/* Expand/collapse toggle: pinned 8px from the top-right corner once the input passes 5 lines */
+.input-box .circle-button.expand {
+  top: 8px;
+  right: 8px;
+  z-index: 2;
+  padding: 0;
+  border: none;
+  position: absolute;
+}
+
+/* While the toggle is visible, keep the textarea clear of it (8px edge + 36px button + 8px gap) */
+.input-box.has-expand .textarea-container {
+  padding-right: 52px;
+}
+
+.input-box .configurations-area {
+  bottom: 0;
+  width: 100%;
+  padding: 8px;
+  display: flex;
+  user-select: none;
+  position: absolute;
+  align-items: center;
+  box-sizing: border-box;
+  /* border: 1px solid var(--c-text); */
+}
+
+.configurations-area .left-side {
+  gap: 4px;
+  display: flex;
+  align-items: center;
+  /* border: 1px solid var(--c-text); */
+}
+
+.configurations-area .right-side {
+  right: 8px;
+  gap: 8px;
+  display: flex;
+  position: absolute;
+  align-items: center;
+
+  .send {
+    background-color: var(--ui-fill);
+    transition: opacity 0.2s ease;
+  }
+
+  /* Inactive while files are still importing */
+  .send:disabled {
+    opacity: 0.4;
+    cursor: not-allowed;
+  }
+
+  .model-picker {
+    gap: 6px;
+    height: 36px;
+    display: flex;
+    cursor: pointer;
+    font-size: 16px;
+    line-height: 26px;
+    align-items: center;
+    border-radius: 50px;
+    border: none;
+    outline: none;
+    color: inherit;
+    padding: 0 10px 0 10px;
+    background-color: transparent;
+    /* border: 1px solid #f0f0f0; */
+    font-family: var(--font-geist-sans);
+  }
+
+  /* Current thinking level, muted next to the model name */
+  .model-picker .level {
+    color: var(--ui-muted);
+  }
+
+  /* No outline; keyboard focus gets the same tint as hover instead */
+  .model-picker:hover,
+  .model-picker:focus-visible,
+  .model-picker[aria-expanded="true"] {
+    background-color: var(--ui-fill);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .input-box,
+  .input-box .drop-overlay,
+  .input-box .drop-content,
+  .input-box .drop-icon,
+  .input-box .files-input-area .attached-file {
+    transition: none;
+  }
+
+  .input-box .files-input-area .attached-file {
+    animation: none;
+  }
+
+  .input-box .import-status,
+  .input-box .import-progress .bar {
+    transition: none;
+  }
+}
+
+/* Dark theme: the line icons are drawn in black, so invert them. The SubQ logo (.logo) is multi-coloured and must keep its colours.
+   Attached-file previews are the user's own images and are left untouched. */
+:root[data-theme="dark"] .add-drawer img:not(.logo),
+:root[data-theme="dark"] .model-drawer img:not(.logo),
+:root[data-theme="dark"] .configurations-area img:not(.logo) {
+  filter: invert(1);
+}
+
+/* Things the harness cannot do (yet): visible, but clearly off */
+.add-drawer .row.unavailable {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.add-drawer .row.unavailable:hover {
+  background-color: transparent;
+}
+.model-drawer .row:disabled,
+.model-drawer .level-option:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.circle-button.stop-button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  color: var(--c-text);
+}
+
+/* A failed action (host down, bad file, busy model switch): one muted line under the box, click to dismiss */
+.input-error {
+  display: block;
+  width: 100%;
+  margin-top: 10px;
+  min-height: 18px;
+  padding: 0;
+  border: none;
+  background: none;
+  cursor: pointer;
+  text-align: center;
+  font-size: 12px;
+  line-height: 18px;
+  color: #d14343;
+  font-family: var(--font-geist-sans);
+}
+
+/* A row of the drawer that is a switch: pressed means on */
+.add-drawer .row[aria-pressed="true"] {
+  background-color: var(--ui-fill);
+}
+
+.add-drawer .row .soon.on {
+  color: var(--c-text);
+}
+
+/* "Soon" badge on the add-drawer rows for features that are on the way */
+.add-drawer .row .soon {
+  margin-left: auto;
+  flex-shrink: 0;
+  height: 22px;
+  padding: 0 8px;
+  display: inline-flex;
+  align-items: center;
+  font-size: 12px;
+  line-height: 22px;
+  border-radius: 50px;
+  color: var(--ui-muted);
+  background-color: var(--ui-fill);
+  border: 1px solid var(--ui-border);
+  font-family: var(--font-geist-sans);
+}
+.add-drawer .row .extra-info {
+  min-width: 0;
+}
+.add-drawer .row .extra-info span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+/* The model panel: the one model, its window and its prices (read from model-prices.json) */
+.model-drawer .model-info-title {
+  gap: 12px;
+  height: var(--ui-row-height);
+  display: flex;
+  padding: 0 10px;
+  align-items: center;
+  font-family: var(--font-geist-sans);
+}
+.model-drawer .model-info-title p {
+  margin: 0;
+  font-size: 16px;
+  line-height: 26px;
+}
+.model-drawer .model-info-title span {
+  min-width: 0;
+  overflow: hidden;
+  font-size: 13px;
+  white-space: nowrap;
+  color: var(--ui-muted);
+  text-overflow: ellipsis;
+  font-family: var(--font-geist-mono, monospace);
+}
+.model-drawer .model-facts {
+  margin: 8px 0 0;
+  padding: 8px 10px 4px;
+  border-top: 1px solid var(--ui-border);
+  display: grid;
+  grid-template-columns: 1fr auto;
+  row-gap: 2px;
+  font-family: var(--font-geist-sans);
+}
+.model-drawer .model-facts dt,
+.model-drawer .model-facts dd {
+  margin: 0;
+  font-size: 14px;
+  line-height: 26px;
+}
+.model-drawer .model-facts dt {
+  color: var(--ui-muted);
+}
+.model-drawer .model-facts dd {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.model-drawer .model-note {
+  margin: 0;
+  padding: 4px 10px 6px;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--ui-muted);
+  font-family: var(--font-geist-sans);
+}
+.model-drawer .row.static {
+  cursor: default;
+}
+
+/* Keyboard hints under the box while a reply is being written */
+.input-error {
+  overflow-wrap: anywhere;
+}
+
+/* Visible keyboard focus on the round buttons (the reference tints on hover; keyboard users get the same tint plus a ring) */
+.circle-button:focus-visible,
+.model-picker:focus-visible {
+  box-shadow: 0 0 0 2px var(--ui-muted);
+}
+
+/* A tool toggle beside the + button (web search). Same pill language as the model picker; "unavailable" ones are visible but clearly off. */
+.configurations-area .tool-pill {
+  gap: 6px;
+  height: 36px;
+  display: flex;
+  border: none;
+  outline: none;
+  cursor: pointer;
+  font-size: 16px;
+  line-height: 26px;
+  padding: 0 12px 0 10px;
+  align-items: center;
+  border-radius: 50px;
+  color: inherit;
+  background-color: transparent;
+  font-family: var(--font-geist-sans);
+  transition: background-color 0.15s ease;
+}
+
+.configurations-area .tool-pill:hover,
+.configurations-area .tool-pill:focus-visible {
+  background-color: var(--ui-fill);
+}
+
+/* A tool that is on for the next message: filled, with a mark to switch it off */
+.configurations-area .tool-pill.active {
+  color: var(--c-text);
+  background-color: var(--ui-fill);
+  box-shadow: inset 0 0 0 1px var(--ui-border);
+}
+
+.configurations-area .tool-pill.active svg {
+  flex-shrink: 0;
+  color: var(--ui-muted);
+}
+
+.configurations-area .tool-pill.unavailable {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.configurations-area .tool-pill.unavailable:hover {
+  background-color: transparent;
+}
+
+/* On a narrow window the strip is tight (the model name, the stop and send buttons), so the pill keeps only its icon */
+@media (max-width: 560px) {
+  .configurations-area .tool-pill .label {
+    display: none;
+  }
+  .configurations-area .tool-pill {
+    width: 36px;
+    padding: 0;
+    justify-content: center;
+  }
+}
