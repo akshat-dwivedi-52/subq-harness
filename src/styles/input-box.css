@@ -28,7 +28,7 @@
   left: 0px;
   z-index: 5;
   opacity: 0;
-  width: min(722px, calc(100vw - 32px));
+  width: min(722px, calc(var(--stage-w) - 32px));
   padding: 8px;
   min-width: 0;
   user-select: none;
@@ -102,7 +102,7 @@
 .model-drawer {
   left: auto;
   right: -9px;
-  width: min(360px, calc(100vw - 32px));
+  width: min(360px, calc(var(--stage-w) - 32px));
   /* It floats over the equally white input box, so a soft shadow (not a new color) separates the two */
   box-shadow:
     0 2px 6px rgba(0, 0, 0, 0.04),
@@ -201,7 +201,7 @@
 }
 
 .input-box {
-  width: min(722px, calc(100vw - 32px));
+  width: min(722px, calc(var(--stage-w) - 32px));
   height: auto;
   display: flex;
   min-height: 134px;
@@ -699,7 +699,7 @@
     border: none;
     outline: none;
     color: inherit;
-    padding: 0 10px 0 10px;
+    padding: 0 16px;
     background-color: transparent;
     /* border: 1px solid #f0f0f0; */
     font-family: var(--font-geist-sans);
@@ -885,7 +885,7 @@
   box-shadow: 0 0 0 2px var(--ui-muted);
 }
 
-/* A tool toggle beside the + button (web search). Same pill language as the model picker; "unavailable" ones are visible but clearly off. */
+/* A tool that is switched on for the next message, beside the + button (deep research). Same pill language as the model picker. */
 .configurations-area .tool-pill {
   gap: 6px;
   height: 36px;
@@ -919,15 +919,6 @@
 .configurations-area .tool-pill.active svg {
   flex-shrink: 0;
   color: var(--ui-muted);
-}
-
-.configurations-area .tool-pill.unavailable {
-  opacity: 0.45;
-  cursor: not-allowed;
-}
-
-.configurations-area .tool-pill.unavailable:hover {
-  background-color: transparent;
 }
 
 /* On a narrow window the strip is tight (the model name, the stop and send buttons), so the pill keeps only its icon */

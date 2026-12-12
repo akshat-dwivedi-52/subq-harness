@@ -20,7 +20,7 @@ import {
 import { liveFromDelta } from "@/lib/research-live";
 import { sdkPrompts } from "./sdk-prompts";
 import { apiKey, ensureSubq } from "./subq";
-import { webTools } from "./web";
+import { tinyfishKey, webTools } from "./web";
 
 /** Bounds on one research. It runs unattended for minutes and spends on every search and page, so these are the guard rails; raise them on purpose. */
 export const RESEARCH_LIMITS = {
@@ -105,8 +105,7 @@ If the request is too vague to brief well, ask the user one short question first
 The report comes back as Markdown with numbered sources, after a few minutes. Give it to the user faithfully: keep its claims, its caveats and its [n] citations with the source list, and add no fact that is not in it.`;
 
 /** Whether research can run here: it needs a TinyFish key for web search. */
-export const researchReady = (): boolean =>
-  Boolean(process.env.TINYFISH_API_KEY?.trim());
+export const researchReady = (): boolean => tinyfishKey() !== undefined;
 
 export interface ResearchOptions {
   /** Called when the Research Agent or one of its helpers starts or finishes a step. */
@@ -166,7 +165,7 @@ export interface Research {
 
 /** The Research Agent, ready to be given to a Main Agent; undefined when there is no TinyFish key (the Main Agent then simply has no research tool). */
 export function createResearch(options: ResearchOptions): Research | undefined {
-  const key = (options.tinyfishKey ?? process.env.TINYFISH_API_KEY)?.trim();
+  const key = options.tinyfishKey?.trim() || tinyfishKey();
   if (!key && !options.tools) return undefined;
   ensureSubq();
   const model = options.model ?? SUBQ_MODEL;

@@ -1,6 +1,5 @@
 "use client";
 
-import Image from "next/image";
 import { useChat } from "./ChatProvider";
 
 // Starting points that work with plain chat today. They fill the prompt box (nothing is sent), so the person can change them first.
@@ -35,14 +34,7 @@ const EmptyState = () => {
   const { prefill } = useChat();
   return (
     <div className="empty">
-      <Image
-        className="logo"
-        src="/subq-icon.svg"
-        width={44}
-        height={44}
-        alt=""
-        priority
-      />
+      <span className="empty-brand">SubQ Harness</span>
       <h1>What are we working on?</h1>
       <p>Ask anything, or attach a file. Long context is what SubQ is for.</p>
       <div className="suggestions">

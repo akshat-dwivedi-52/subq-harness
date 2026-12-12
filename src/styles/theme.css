@@ -6,7 +6,14 @@
   --c-raised: #ffffff; /* things sitting on a --ui-fill track: selected segment, badges */
   --c-text: #010101;
   --c-bubble: #f6f6f6; /* user message bubble */
-  --c-sidebar: #fafafa;
+  /* The shell (the rail and the sidebar sit directly on it) and the card the page is drawn on. Same idea as the reference app, genesis: no border between the sidebar and the
+     page, only a card of a different shade. */
+  --c-shell: #fafafa;
+  --c-hover: #f0f0f0;
+  --c-hover-strong: #e6e6e6;
+  --c-card-line: #ebebeb;
+  --c-shell-line: #ebebeb; /* the hairline on the panel's left edge (genesis's --app-line) */
+  --c-text-hover: #000000;
   --c-dash: #d9d9d9;
   --c-track: #e8e8e8;
   --c-thumb: #e2e2e2;
@@ -25,7 +32,12 @@
   --c-raised: #2e2e2e;
   --c-text: #ececec;
   --c-bubble: #232323;
-  --c-sidebar: #171717;
+  --c-shell: #09090a;
+  --c-hover: #1d1d1f;
+  --c-hover-strong: #2a2a2d;
+  --c-card-line: #212124;
+  --c-shell-line: #161618;
+  --c-text-hover: #ffffff;
   --c-dash: #3a3a3a;
   --c-track: #333333;
   --c-thumb: #333333;
@@ -38,11 +50,22 @@
   color-scheme: dark;
 }
 
-/* --sidebar-width is the sidebar's width; --sidebar-w is how far it pushes the page right: the full width while it is open (<html data-sidebar>, set before the
-   first paint by the script in layout.tsx), 0 while it is closed, and 0 on a narrow window, where the open sidebar covers the page instead of pushing it. */
+/* The rail is always there (--rail-w). --sidebar-width is the panel's width; --sidebar-w is how far it pushes the card right: the full width while it is open (<html data-sidebar>,
+   set before the first paint by the script in layout.tsx), 0 while it is closed, and 0 on a narrow window, where the open panel covers the card instead of pushing it.
+   --card-gap is the space between the card and the window's edges. --stage-w is the card's width, for things that size themselves to the page. */
 :root {
+  --rail-w: 52px;
   --sidebar-width: 288px;
   --sidebar-w: var(--sidebar-width);
+  --card-gap: 8px;
+  --stage-w: calc(
+    100vw -
+    var(--rail-w) -
+    var(--sidebar-w) -
+    var(--card-gap) -
+    2px
+  );
+  --stage-h: calc(100dvh - var(--card-gap) * 2 - 2px);
 }
 
 :root[data-sidebar="closed"] {
@@ -53,6 +76,19 @@
   :root {
     --sidebar-w: 0px;
   }
+}
+
+/* SVG icons coloured by the text colour (see MaskIcon.tsx) */
+.mask-icon {
+  display: inline-block;
+  flex-shrink: 0;
+  mask-size: contain;
+  mask-repeat: no-repeat;
+  mask-position: center;
+  background-color: currentColor;
+  -webkit-mask-size: contain;
+  -webkit-mask-repeat: no-repeat;
+  -webkit-mask-position: center;
 }
 
 *,
@@ -71,7 +107,7 @@ body {
 body {
   overflow: hidden;
   color: var(--c-text);
-  background-color: var(--c-bg);
+  background-color: var(--c-shell);
   font-family: var(--font-inter), system-ui, sans-serif;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
@@ -93,19 +129,38 @@ button {
   animation-timing-function: ease;
 }
 
-/* The chat page: the window never scrolls, the messages area scrolls inside it and the prompt box stays pinned. */
+/* The card: the page (the chat, the scheduled actions) is drawn on it, inset from the window's edges, with the shell showing around it. `contain: layout` makes it the
+   reference for everything fixed inside it (the prompt box, the delivery pills), so they are placed in the card, not in the window. */
+.stage {
+  top: var(--card-gap);
+  right: var(--card-gap);
+  bottom: var(--card-gap);
+  left: calc(var(--rail-w) + var(--sidebar-w));
+  z-index: 10;
+  overflow: hidden;
+  position: fixed;
+  contain: layout;
+  border-radius: 8px;
+  background-color: var(--c-bg);
+  border: 1px solid var(--c-card-line);
+  transition: left 0.22s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+@media (max-width: 900px) {
+  .stage {
+    left: var(--rail-w);
+  }
+}
+
+/* The chat page: the card never scrolls, the messages area scrolls inside it and the prompt box stays pinned. */
 .container {
   /* Height of the fade above the prompt box (and the breathing room under the newest message). */
   --input-fade: 120px;
-  height: 100dvh;
+  width: 100%;
+  height: 100%;
   overflow: hidden;
   position: relative;
   contain: layout;
-  margin-left: var(--sidebar-w);
-  width: calc(100vw - var(--sidebar-w));
-  transition:
-    margin-left 0.22s ease,
-    width 0.22s ease;
 }
 
 /* Opaque band behind the whole prompt area (box + its 40px offset + the strip below it), so no message text shows through.
@@ -145,38 +200,14 @@ button {
   transform: translateX(-50%);
 }
 
-/* ---------- Top bar: brand on the left, actions on the right. The bar itself lets clicks through to the page. ---------- */
-
-.topbar {
-  top: 0;
-  right: 0;
-  left: var(--sidebar-w);
-  transition: left 0.22s ease;
-  z-index: 200;
-  height: 64px;
-  display: flex;
-  position: fixed;
-  padding: 0 16px;
-  align-items: center;
-  pointer-events: none;
-  justify-content: space-between;
-  background: linear-gradient(
-    to bottom,
-    var(--c-bg) 50%,
-    color-mix(in srgb, var(--c-bg) 0%, transparent)
-  );
-}
-
-.topbar > * {
-  pointer-events: auto;
-}
+/* ---------- The brand (in the sidebar's head) ---------- */
 
 .brand {
-  gap: 10px;
+  gap: 9px;
   display: flex;
-  font-size: 18px;
+  font-size: 16px;
   font-weight: 500;
-  line-height: 24px;
+  line-height: 22px;
   align-items: center;
   letter-spacing: -0.1px;
   color: var(--c-text);
@@ -185,32 +216,19 @@ button {
 }
 
 .brand img {
-  width: 22px;
-  height: 22px;
+  width: 18px;
+  height: 18px;
 }
 
-.topbar-left {
-  gap: 12px;
-  display: flex;
-  align-items: center;
+/* The brand is a link to the blank main page */
+a.brand {
+  cursor: pointer;
+  border-radius: 8px;
 }
 
-.topbar-actions {
-  gap: 8px;
-  display: flex;
-  margin-left: auto;
-  align-items: center;
-}
-
-/* While the sidebar is open it holds the brand and the collapse button: the bar keeps only what is not there (New chat and the theme switch always stay). */
-:root[data-sidebar="open"] .topbar .sidebar-toggle {
-  display: none;
-}
-
-@media (min-width: 901px) {
-  :root[data-sidebar="open"] .topbar-left {
-    display: none;
-  }
+a.brand:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 2px var(--ui-muted);
 }
 
 .pill-button {
@@ -255,15 +273,11 @@ button {
     padding: 0;
     justify-content: center;
   }
-  .topbar .brand span {
-    display: none;
-  }
 }
 
 @media (prefers-reduced-motion: reduce) {
   .pill-button,
-  .container,
-  .topbar {
+  .stage {
     transition: none;
   }
 }

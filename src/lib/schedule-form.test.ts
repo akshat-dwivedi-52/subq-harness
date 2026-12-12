@@ -22,6 +22,7 @@ import {
   slugify,
   spanString,
   TEMPLATES,
+  templateWhen,
   untilLabel,
   validateForm,
   weekdayOf,
@@ -593,5 +594,34 @@ describe("templates", () => {
     expect(formFromTemplate(plan, NOW).deliverDate).toBe("2026-12-14");
     expect(formFromTemplate(word, NOW).deliverDate).toBe("2026-12-12"); // 07:30 has passed at 10:30
     expect(formFromTemplate(evening, NOW).deliverDate).toBe("2026-12-11"); // 21:00 is still ahead
+  });
+});
+
+describe("templateWhen: when an idea would run, in words", () => {
+  const by = (id: string) => {
+    const t = TEMPLATES.find((x) => x.id === id);
+    if (!t) throw new Error(`no template ${id}`);
+    return templateWhen(t);
+  };
+
+  test("every day, every week, and a twelve-hour clock", () => {
+    expect(by("quote")).toBe("Every day at 8:00 AM");
+    expect(by("week-plan")).toBe("Every Monday at 9:00 AM");
+    expect(by("reflect")).toBe("Every day at 9:00 PM");
+    expect(by("word")).toBe("Every day at 7:30 AM");
+  });
+
+  test("a one-off, noon and midnight read right", () => {
+    const base = TEMPLATES[0];
+    if (!base) throw new Error("no templates");
+    expect(templateWhen({ ...base, frequency: "once", time: "12:00" })).toBe(
+      "Once, at 12:00 PM",
+    );
+    expect(templateWhen({ ...base, frequency: "daily", time: "00:05" })).toBe(
+      "Every day at 12:05 AM",
+    );
+    expect(
+      templateWhen({ ...base, frequency: "weekly", weekday: 0, time: "18:45" }),
+    ).toBe("Every Sunday at 6:45 PM");
   });
 });

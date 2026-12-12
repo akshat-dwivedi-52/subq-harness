@@ -136,7 +136,7 @@ const ActionEditor = ({
     <div className="detail">
       <header className="detail-head">
         <div>
-          <h2>{action.name}</h2>
+          <h1>{action.name}</h1>
           <p className="detail-sub">
             <StateBadge action={action} />
             <span>{actionSchedule(action, now)}</span>
@@ -192,89 +192,133 @@ const ActionEditor = ({
         </div>
       )}
 
-      <section className="overview" aria-label="Overview">
-        <p className="overview-next">
-          {state === "running" ? (
-            <>
-              <strong>Running now.</strong> Started{" "}
-              {friendlyWhen(action.current?.cookStartedAt, now, {
-                inSentence: true,
-              })}
-              .
-            </>
-          ) : state === "done" ? (
-            <>
-              <strong>Finished.</strong> It ran once, as planned. Change its
-              time below to schedule it again.
-            </>
-          ) : state === "missed" ? (
-            <>
-              <strong>Was due</strong>{" "}
-              {friendlyWhen(action.nextDeliverAt, now, { inSentence: true })}.
-            </>
-          ) : (
-            <>
-              <strong>Next run</strong>{" "}
-              {friendlyWhen(action.nextDeliverAt, now, { inSentence: true })}
-              {momentOf(action.nextDeliverAt) && (
+      <section aria-label="Overview">
+        <dl className="facts">
+          <div>
+            <dt>Next run</dt>
+            <dd>
+              {state === "running" ? (
+                <>
+                  Running now
+                  <span className="muted">
+                    {" "}
+                    · started{" "}
+                    {friendlyWhen(action.current?.cookStartedAt, now, {
+                      inSentence: true,
+                    })}
+                  </span>
+                </>
+              ) : state === "done" ? (
                 <span className="muted">
-                  {" "}
-                  ·{" "}
-                  {untilLabel(
-                    (momentOf(action.nextDeliverAt)?.getTime() ?? 0) -
-                      now.getTime(),
-                  )}
+                  None: it ran once, as planned. Change its time below to
+                  schedule it again.
                 </span>
+              ) : state === "missed" ? (
+                <>
+                  Was due{" "}
+                  {friendlyWhen(action.nextDeliverAt, now, {
+                    inSentence: true,
+                  })}
+                </>
+              ) : (
+                <>
+                  {friendlyWhen(action.nextDeliverAt, now)}
+                  {momentOf(action.nextDeliverAt) && (
+                    <span className="muted">
+                      {" "}
+                      ·{" "}
+                      {untilLabel(
+                        (momentOf(action.nextDeliverAt)?.getTime() ?? 0) -
+                          now.getTime(),
+                      )}
+                    </span>
+                  )}
+                </>
               )}
-            </>
-          )}
-        </p>
-        <LatestResult action={action} now={now} />
+            </dd>
+          </div>
+          <div>
+            <dt>Last run</dt>
+            <dd>
+              {action.lastRun ? (
+                <>
+                  {friendlyWhen(action.lastRun.deliveredAt, now)}
+                  <span
+                    className={`muted${action.lastRun.status === "ok" ? "" : " bad"}`}
+                  >
+                    {" "}
+                    · {action.lastRun.status === "ok" ? "Succeeded" : "Failed"}
+                    {action.lastRun.late ? " · late" : ""}
+                  </span>
+                </>
+              ) : (
+                <span className="muted">Never run</span>
+              )}
+            </dd>
+          </div>
+          <div>
+            <dt>Created</dt>
+            <dd>{friendlyWhen(action.createdAt, now)}</dd>
+          </div>
+          <div>
+            <dt>ID</dt>
+            <dd>
+              <code>{action.id}</code>
+            </dd>
+          </div>
+        </dl>
       </section>
 
-      <section className="sections" aria-label="Settings">
+      <LatestResult action={action} now={now} />
+
+      <section aria-label="Settings">
+        <div className="section-head">
+          <h2>Settings</h2>
+        </div>
         {scheduleLocked && (
           <p className="field-hint">
             A run is going, so the time settings are locked until it finishes.
           </p>
         )}
-        <Disclosure
-          title="What it does"
-          summary={form.task.trim().slice(0, 70) || "—"}
-          open={Boolean(errors.name || errors.task || errors.instructions)}
-        >
-          <WhatFields form={form} onChange={change} errors={errors} showAll />
-        </Disclosure>
-        <Disclosure
-          title="When"
-          summary={scheduleSentence(form, now)}
-          open={Boolean(errors.deliver || errors.every)}
-        >
-          <WhenFields
-            form={form}
-            onChange={change}
-            errors={errors}
-            now={now}
-            locked={scheduleLocked}
-          />
-        </Disclosure>
-        <Disclosure
-          title="Advanced"
-          summary="head start, tools, retries, time limit…"
-          open={Boolean(
-            errors.lead || errors.retries || errors.limit || errors.onMissed,
-          )}
-        >
-          <AdvancedFields
-            form={form}
-            onChange={change}
-            errors={errors}
-            tools={tools}
-            mode="edit"
-            locked={scheduleLocked}
-            showPrompt={false}
-          />
-        </Disclosure>
+        <div className="sections">
+          <Disclosure
+            title="What it does"
+            summary={form.task.trim().slice(0, 70) || "—"}
+            open={Boolean(errors.name || errors.task || errors.instructions)}
+          >
+            <WhatFields form={form} onChange={change} errors={errors} showAll />
+          </Disclosure>
+          <Disclosure
+            title="When"
+            summary={scheduleSentence(form, now)}
+            open={Boolean(errors.deliver || errors.every)}
+          >
+            <WhenFields
+              form={form}
+              onChange={change}
+              errors={errors}
+              now={now}
+              locked={scheduleLocked}
+            />
+          </Disclosure>
+          <Disclosure
+            title="Advanced"
+            summary="head start, tools, retries, time limit…"
+            open={Boolean(
+              errors.lead || errors.retries || errors.limit || errors.onMissed,
+            )}
+          >
+            <AdvancedFields
+              form={form}
+              onChange={change}
+              errors={errors}
+              tools={tools}
+              mode="edit"
+              locked={scheduleLocked}
+              showPrompt={false}
+            />
+          </Disclosure>
+        </div>
       </section>
 
       <footer

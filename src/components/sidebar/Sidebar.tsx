@@ -1,24 +1,20 @@
 "use client";
 
 import "@/styles/sidebar.css";
-import { Clock8, Search } from "lucide-react";
-import Image from "next/image";
-import Link from "next/link";
+import { Search } from "lucide-react";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { groupChats } from "@/lib/chats";
+import Brand from "../Brand";
 import { useChat } from "../chat/ChatProvider";
 import ChatRow from "./ChatRow";
-import SidebarToggle from "./SidebarToggle";
 import {
   isNarrow,
+  leaveOverlay,
   setSidebarOpen,
   toggleSidebar,
   useSidebarOpen,
 } from "./store";
-
-// Enough chats that finding one by name is worth a search box.
-const SEARCH_FROM = 5;
 
 /** The saved chats, pinned ones on top, grouped by day; collapsible. Wide window: it pushes the page aside. Narrow window: it opens over the page. */
 const Sidebar = () => {
@@ -29,9 +25,13 @@ const Sidebar = () => {
   const router = useRouter();
   const onSchedule = pathname.startsWith("/schedule");
 
-  // Ctrl/Cmd+B opens and closes it from anywhere.
+  // Ctrl/Cmd+B opens and closes it from anywhere. Escape puts it away when it is covering the page (a narrow window), wherever the focus is: the rail's button is outside the panel.
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && !event.defaultPrevented && isNarrow()) {
+        setSidebarOpen(false);
+        return;
+      }
       if (
         (event.ctrlKey || event.metaKey) &&
         !event.shiftKey &&
@@ -53,11 +53,6 @@ const Sidebar = () => {
   // `Date.now()` is read when the list changes, not on every render.
   const groups = groupChats(shown, chatsReady ? Date.now() : 0);
 
-  // On a narrow window the sidebar covers the page: choosing something puts it away.
-  const leaveOverlay = () => {
-    if (isNarrow()) setSidebarOpen(false);
-  };
-
   return (
     <>
       <button
@@ -67,56 +62,25 @@ const Sidebar = () => {
         tabIndex={-1}
         onClick={() => setSidebarOpen(false)}
       />
-      <aside
-        id="sidebar"
-        className="sidebar"
-        aria-label="Chats"
-        inert={!open}
-        onKeyDown={(event) => {
-          if (event.key === "Escape" && isNarrow()) setSidebarOpen(false);
-        }}
-      >
+      <aside id="sidebar" className="sidebar" aria-label="Chats" inert={!open}>
+        {/* The brand, level with the rail's toggle; it is a link to the blank main page. New chat, Search and Scheduled are in the rail. */}
         <div className="sidebar-head">
-          <div className="brand">
-            <Image
-              className="logo"
-              src="/subq-icon.svg"
-              width={22}
-              height={22}
-              alt=""
-            />
-            <span>SubQ Harness</span>
-          </div>
-          <SidebarToggle placement="sidebar" />
+          <Brand onNavigate={leaveOverlay} />
         </div>
 
-        {/* Where the other parts of the app live. Chats are the list below; today the only other one is the scheduled actions. */}
-        <nav className="side-tabs" aria-label="Sections">
-          <Link
-            href="/schedule"
-            className="side-tab"
-            aria-current={onSchedule ? "page" : undefined}
-            onClick={leaveOverlay}
-          >
-            <Clock8 size={20} strokeWidth={1.8} aria-hidden="true" />
-            <span>Scheduled</span>
-          </Link>
-        </nav>
-
-        {chats.length >= SEARCH_FROM && (
-          <div className="sidebar-actions">
-            <label className="side-search">
-              <Search size={15} strokeWidth={1.75} aria-hidden="true" />
-              <input
-                type="search"
-                placeholder="Search chats"
-                aria-label="Search chats"
-                value={query}
-                onChange={(event) => setQuery(event.target.value)}
-              />
-            </label>
-          </div>
-        )}
+        <div className="sidebar-actions">
+          <label className="side-search">
+            <Search size={15} strokeWidth={1.75} aria-hidden="true" />
+            <input
+              id="chat-search"
+              type="search"
+              placeholder="Search chats"
+              aria-label="Search chats"
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+            />
+          </label>
+        </div>
 
         <nav className="chat-scroll" aria-label="Saved chats">
           {!chatsReady && (

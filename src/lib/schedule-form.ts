@@ -697,6 +697,16 @@ export const TEMPLATES: readonly Template[] = [
   },
 ];
 
+/** When a template runs, in words: "Every day at 8:00 AM", "Every Monday at 9:00 AM". */
+export function templateWhen(template: Template): string {
+  const [hours, minutes] = template.time.split(":").map(Number);
+  const time = timeOfDay(new Date(2000, 0, 1, hours ?? 0, minutes ?? 0));
+  if (template.frequency === "weekly")
+    return `Every ${WEEKDAYS[template.weekday ?? 1]} at ${time}`;
+  if (template.frequency === "daily") return `Every day at ${time}`;
+  return `Once, at ${time}`;
+}
+
 /** The form of a new action started from a template. */
 export function formFromTemplate(template: Template, now: Date): ActionForm {
   const blank = blankForm(now);

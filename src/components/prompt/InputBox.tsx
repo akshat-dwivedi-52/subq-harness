@@ -807,16 +807,6 @@ const InputBox = () => {
                 <X size={14} strokeWidth={2} />
               </button>
             )}
-
-            <button
-              type="button"
-              className="tool-pill unavailable"
-              aria-disabled="true"
-              title="Web search is on the way"
-            >
-              <Image src="/icons/globe.svg" width={18} height={18} alt="" />
-              <span className="label">Search</span>
-            </button>
           </div>
 
           <div className="right-side">

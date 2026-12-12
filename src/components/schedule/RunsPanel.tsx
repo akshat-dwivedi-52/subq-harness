@@ -57,8 +57,15 @@ const RunsPanel = ({ action }: { action: ScheduledAction }) => {
   };
 
   return (
-    <section className="panel" aria-label="Run history">
-      <h3>Past runs</h3>
+    <section aria-label="Run history">
+      <div className="section-head">
+        <h2>Past runs</h2>
+        {runs && runs.length > 0 && (
+          <span className="muted">
+            {runs.length} {runs.length === 1 ? "run" : "runs"}
+          </span>
+        )}
+      </div>
       {error && (
         <p className="form-error" role="alert">
           {error}
@@ -92,7 +99,7 @@ const RunsPanel = ({ action }: { action: ScheduledAction }) => {
                 <span
                   className={`pill ${run.status === "ok" ? "ok" : "failed"}`}
                 >
-                  {run.status === "ok" ? "ok" : "failed"}
+                  {run.status === "ok" ? "Succeeded" : "Failed"}
                   {run.late ? " · late" : ""}
                 </span>
                 <span>{took(run)}</span>

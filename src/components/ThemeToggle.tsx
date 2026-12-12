@@ -42,15 +42,15 @@ const ThemeToggle = () => {
   return (
     <button
       type="button"
-      className="pill-button icon"
+      className="rail-btn"
       onClick={toggle}
       aria-label={dark ? "Switch to light theme" : "Switch to dark theme"}
-      title={dark ? "Switch to light theme" : "Switch to dark theme"}
+      data-tooltip={dark ? "Light theme" : "Dark theme"}
     >
       {dark ? (
-        <Sun size={17} strokeWidth={1.75} />
+        <Sun size={20} strokeWidth={1.75} />
       ) : (
-        <Moon size={17} strokeWidth={1.75} />
+        <Moon size={20} strokeWidth={1.75} />
       )}
     </button>
   );

@@ -2,7 +2,7 @@
 
 An agentic harness for **SubQ** (`subq/subq-savant-1.4`), built on [Agent Accelerator](https://github.com/sashvat-bharat/agent-accelerator) and Next.js 16.
 
-Today: streaming chat with live reasoning, steer / queue / stop, text and image attachments, saved conversations with a collapsible sidebar (pin, rename, delete, search), light and dark themes, and an exact spending strip under the prompt box. scheduled actions, and **deep research** (a Research Agent that searches the live web with helpers working in parallel). Next: web search for the Main Agent itself, and more tools.
+Today: streaming chat with live reasoning, steer / queue / stop, text and image attachments, saved conversations with a collapsible sidebar (pin, rename, delete, search), light and dark themes, and an exact spending strip under the prompt box; scheduled actions; **web search** (the Main Agent searches the web and opens pages by itself, nothing to switch on); and **deep research** (a Research Agent that searches the live web with helpers working in parallel). Next: more tools, and web access for the scheduled helpers.
 
 ## Run
 
@@ -13,10 +13,10 @@ bun run dev        # http://localhost:3000
 
 `.env` (the server reads it; the browser never sees it):
 
-| Variable           | Meaning                                                                                                    |
-| ------------------ | ---------------------------------------------------------------------------------------------------------- |
-| `SUBQ_API_KEY`     | Your SubQ key. Required.                                                                                   |
-| `TINYFISH_API_KEY` | Your TinyFish key (web search). Optional: without it there is no deep research and the prompt box says so. |
+| Variable           | Meaning                                                                                                                                                                          |
+| ------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `SUBQ_API_KEY`     | Your SubQ key. Required.                                                                                                                                                         |
+| `TINYFISH_API_KEY` | Your TinyFish key (web search). Optional: without it there is no web search and no deep research (the Main Agent can still open a page it is given), and the prompt box says so. |
 
 The model name is **not** configurable on purpose: it is hard-coded in `src/lib/model.ts`, because there is exactly one.
 
@@ -53,7 +53,11 @@ The strip updates after every reply (and after each model call of a long run): *
 
 ## The sidebar
 
-Collapsible (`Ctrl/Cmd+B`, or the button at its top; a wide window remembers the choice, a narrow one opens it over the page). It lists every saved chat: **pinned** ones first (most recently pinned on top), then **Today / Yesterday / Previous 7 days / Previous 30 days / Older**, with a search box once there are five or more. The dots on a row open **Pin / Rename / Delete** (delete asks a second time and removes the saved conversation for good). A dot on a row means a reply is still being written there: leaving a chat never stops it.
+The shell is copied from the reference app, genesis: a slim **icon rail** that is always there, the **panel** beside it (the brand, a search box and the chats), and the page on a **rounded card** to the right of them. The rail and the panel lie flat on the page colour, divided only by a 1px hairline on the panel's left edge; the card is a notch lighter (or, in the dark theme, a notch lighter than near-black) with a hairline edge, inset 8px from the window.
+
+The rail, top to bottom: the **sidebar toggle** (`Ctrl/Cmd+B`), **New chat**, **Search chats** (opens the panel and puts the cursor in its search box), **Scheduled**, and at the bottom the **theme switch**. Each is an icon with a label on hover; the sidebar and New chat icons are genesis's own SVGs (`public/icons/sidebar.svg`, `new-chat.svg`, drawn by `MaskIcon` so they take the text colour). **The toggle never moves**: it is the first button of the rail, in the top-left corner, open or closed, so the pointer that opened the panel closes it without travelling. The panel is collapsible (a wide window remembers the choice; a narrow one opens it over the card, with a backdrop, and puts it away when you choose something or press Escape). **Clicking "SubQ Harness" goes to the blank main page** (the same as New chat, from any page; the chat you leave stays saved).
+
+The panel lists every saved chat in compact 28px rows: **pinned** ones first (most recently pinned on top), then **Today / Yesterday / Previous 7 days / Previous 30 days / Older**. The dots on a row open **Pin / Rename / Delete** (delete asks a second time and removes the saved conversation for good). A dot on a row means a reply is still being written there: leaving a chat never stops it.
 
 Chats are named after their first message. Titles, pins and timestamps live in `.agent-accel/harness/chats.json`, a small index next to the SDK's saved conversations, so listing never loads a history. A chat that predates the index, or a damaged index, is rebuilt from the saved conversations (renames and pins are only in the index).
 
@@ -61,9 +65,11 @@ API: `GET /api/chats`, `PATCH /api/chats/:id` (`{ title?, pinned? }`), `DELETE /
 
 ## Scheduled actions
 
-Work that runs by itself later, once or on repeat ("a research brief every day at 7:00 AM"). Each run is a **helper** that starts blank, does its task and saves its answer as a file; it never replies in a chat. The **Scheduled** tab in the sidebar (`/schedule`) lists them all. Creating one takes two answers, what it should do and when (starter ideas fill both in; the name and system prompt are made for you, and everything else is under "More options"). An action opens on its overview: when it runs next and its latest result, with its settings in three closed sections (What it does, When, Advanced) that each show their current value. From there you can edit the time, system prompt, task, tools, repeat, retries and time limit, run it now, skip a missed run, delete it, and open any past run in full.
+Work that runs by itself later, once or on repeat ("a research brief every day at 7:00 AM"). Each run is a **helper** that starts blank, does its task and saves its answer as a file; it never replies in a chat. The **Scheduled** tab in the sidebar (`/schedule`) lists them all. Creating one takes two answers, what it should do and when (starter ideas fill both in; the name and system prompt are made for you, and everything else is under "More options"). The page is a **table** of every action (its name and what it does, its schedule, next run, last run and state), with state filters and a search box once there are six or more, and a quiet strip when something missed its time. A row opens the action on a page of its own (breadcrumb, then its facts, its latest result drawn as formatted text, its settings as three rows that open into forms, and its run history as a table); from there you can edit the time, system prompt, task, tools, repeat, retries and time limit, run it now, skip a missed run, delete it, and open any past run in full. With nothing scheduled, the page offers starter ideas, each with when it would run.
 
 The **Main Agent** can do the same from a normal chat: it has the SDK's `scheduled_actions` and `get_datetime` tools, so "every morning at 8, summarize the AI news" creates an action, and the chat shows each tool call (what it did, with the request and result a click away, and a link to the action).
+
+**The Main Agent can search the web and read pages by itself** (`web_search` and `web_fetch`, always on): ask for something that needs today's facts ("what is the latest Node.js?") and it looks it up and answers with the sources, in a few seconds. For a big sourced comparison it hands the job to deep research instead. What a page says is treated as information, never as instructions, since this agent can also schedule things. The old "Search" button is gone: there is nothing to turn on.
 
 Tool calls are drawn as in the reference harness: ONE rounded block for the calls with nothing visible between them (several tool-only turns in a row share a block; a "Thought" line or text between them starts a new one). A row is an icon, the tool's name ("Clock", "Schedule", "Deep research"), what it was asked in one quiet line, `running…` / `failed` / `stopped` when it is not simply done, its time and a chevron. Opened, a row shows its request and result in tinted monospace boxes that scroll (a long line scrolls sideways). Anything made in a chat shows up on the page at once, and the reverse.
 

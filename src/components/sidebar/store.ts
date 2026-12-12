@@ -33,3 +33,18 @@ export const toggleSidebar = () => setSidebarOpen(!isOpen());
 /** Whether the sidebar is open. The server cannot know: it renders "open", and the browser corrects it on hydration without a mismatch error. */
 export const useSidebarOpen = (): boolean =>
   useSyncExternalStore(subscribe, isOpen, () => true);
+
+/** On a narrow window the open panel covers the page: choosing something puts it away. */
+export const leaveOverlay = (): void => {
+  if (isNarrow()) setSidebarOpen(false);
+};
+
+/** Opens the panel (if it is shut) and puts the cursor in its search box. The closed panel cannot take focus until it has opened, so this waits for the next frames. */
+export function openSidebarSearch(): void {
+  setSidebarOpen(true);
+  requestAnimationFrame(() =>
+    requestAnimationFrame(() =>
+      document.getElementById("chat-search")?.focus(),
+    ),
+  );
+}

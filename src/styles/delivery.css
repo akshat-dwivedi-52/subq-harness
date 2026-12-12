@@ -1,20 +1,18 @@
 /* The delivery "island": a solid black capsule at the top-centre, in the manner of a phone's dynamic island. It arrives as a dot, opens up to its one line, and shrinks away again.
-   It sits in the same strip as the top bar (shifted by the sidebar the same way), above it but below the sidebar, so it stays centred over the page whatever the sidebar does. */
+   It is drawn inside the card (.stage), so it is centred over the page whatever the sidebar does. */
 
 .delivery-pills {
   top: 0;
   right: 0;
-  left: var(--sidebar-w);
+  left: 0;
   z-index: 250;
   gap: 8px;
   display: flex;
   position: fixed;
-  /* centred on the top bar's buttons: they are 36px tall in a 64px bar, so a 36px capsule starts at 14px */
   padding-top: 14px;
   align-items: center;
   flex-direction: column;
   pointer-events: none;
-  transition: left 0.22s ease;
   font-family: var(--font-geist-sans);
 }
 

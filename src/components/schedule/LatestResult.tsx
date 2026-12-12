@@ -1,8 +1,9 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { RunDetail, ScheduledAction } from "@/lib/schedule";
 import { friendlyWhen } from "@/lib/schedule-form";
+import Markdown from "../chat/Markdown";
 import { api } from "./api";
 import RunDialog from "./RunDialog";
 
@@ -19,6 +20,9 @@ const LatestResult = ({
 }) => {
   const [run, setRun] = useState<RunDetail | undefined>();
   const [open, setOpen] = useState(false);
+  // The result is shown to a fixed height; when there is more, its end fades out and the link below opens all of it.
+  const bodyRef = useRef<HTMLDivElement>(null);
+  const [clipped, setClipped] = useState(false);
   // The run's file name inside the action's folder (the record keeps `<id>/<name>.md`).
   const file = action.lastRun?.file.split("/").pop();
 
@@ -41,45 +45,64 @@ const LatestResult = ({
     };
   }, [action.id, file]);
 
+  const bodyText = run?.body.trim();
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the text is the trigger: it is measured once drawn
+  useLayoutEffect(() => {
+    const el = bodyRef.current;
+    setClipped(el !== null && el.scrollHeight > el.clientHeight + 1);
+  }, [bodyText]);
+
   if (!action.lastRun)
     return (
-      <p className="latest none">
-        No result yet. Press “Run now” to see what it makes, or wait for its
-        first run.
-      </p>
+      <section aria-label="Latest result">
+        <div className="section-head">
+          <h2>Latest result</h2>
+        </div>
+        <p className="latest none">
+          No result yet. Press “Run now” to see what it makes, or wait for its
+          first run.
+        </p>
+      </section>
     );
 
   const failed = action.lastRun.status !== "ok";
   const text = run?.body.trim();
   return (
-    <div className={`latest${failed ? " failed" : ""}`}>
-      <p className="latest-head">
-        <span>Latest result</span>
+    <section aria-label="Latest result">
+      <div className="section-head">
+        <h2>Latest result</h2>
         <span className="muted">
           {friendlyWhen(action.lastRun.deliveredAt, now)}
           {failed ? " · it failed" : ""}
           {action.lastRun.late ? " · late" : ""}
         </span>
-      </p>
-      {failed && run?.header.error && (
-        <p className="latest-error">{run.header.error}</p>
-      )}
-      {text ? (
-        <p className="latest-text">{text}</p>
-      ) : (
-        !failed && <p className="muted">{run ? "It saved no text." : "…"}</p>
-      )}
-      {run && (
-        <button
-          type="button"
-          className="link-button"
-          onClick={() => setOpen(true)}
-        >
-          Read the full result and details
-        </button>
-      )}
+      </div>
+      <div className={`latest${failed ? " failed" : ""}`}>
+        {failed && run?.header.error && (
+          <p className="latest-error">{run.header.error}</p>
+        )}
+        {text ? (
+          <div
+            ref={bodyRef}
+            className={`latest-text${clipped ? " clipped" : ""}`}
+          >
+            <Markdown text={text} streaming={false} />
+          </div>
+        ) : (
+          !failed && <p className="muted">{run ? "It saved no text." : "…"}</p>
+        )}
+        {run && (
+          <button
+            type="button"
+            className="link-button"
+            onClick={() => setOpen(true)}
+          >
+            Read the full result and details
+          </button>
+        )}
+      </div>
       {open && run && <RunDialog run={run} onClose={() => setOpen(false)} />}
-    </div>
+    </section>
   );
 };
 

@@ -61,7 +61,7 @@ const NewAction = ({
 
   return (
     <form
-      className="detail"
+      className="detail narrow"
       onSubmit={(event) => {
         event.preventDefault();
         void submit();
@@ -69,7 +69,7 @@ const NewAction = ({
     >
       <header className="detail-head">
         <div>
-          <h2>New scheduled action</h2>
+          <h1>New scheduled action</h1>
           <p>
             Something the Main Agent does for you by itself. You can also just
             ask it in a chat: “every morning at 8, write me a quote”.

@@ -37,6 +37,9 @@ const MESSAGES: { text: string; research?: boolean }[] = [
     text: "bun vs node vs deno for our api, 4 devs, mostly ts",
     research: true,
   },
+  // questions that need today's facts: the Main Agent now answers these with a web search of its own
+  { text: "What is the latest stable version of Node.js?" },
+  { text: "Who won the most recent Formula 1 Grand Prix?" },
 ];
 const SAMPLES = 6;
 
