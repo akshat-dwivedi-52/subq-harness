@@ -31,6 +31,8 @@ interface ThinkingProps {
   running: boolean;
   startedAt?: number;
   endedAt?: number;
+  /** How long it took, when it is known from the record and not from this browser's clock (a chat opened again). */
+  ms?: number;
   /** Part of the reasoning came back encrypted from SubQ and is not in `text`. */
   partHidden?: boolean;
 }
@@ -44,9 +46,13 @@ const Thinking = ({
   running,
   startedAt,
   endedAt,
+  ms,
   partHidden,
 }: ThinkingProps) => {
-  const seconds = useElapsed(running, startedAt, endedAt);
+  const elapsed = useElapsed(running, startedAt, endedAt);
+  const seconds =
+    elapsed ??
+    (!running && ms !== undefined ? Math.floor(ms / 1000) : undefined);
 
   // Open while thinking, auto-collapse when it finishes. After that the reader is free to toggle it via the label.
   const [open, setOpen] = useState(running);

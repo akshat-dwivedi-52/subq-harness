@@ -12,7 +12,10 @@ export async function GET(request: Request) {
   if (!isConversationId(id))
     return fail(400, "Missing or invalid conversationId.");
 
-  const conversation = getConversation(id);
+  const conversation = getConversation(
+    id,
+    new URL(request.url).searchParams.get("projectId"),
+  );
   let stop = (): void => {};
 
   const body = new ReadableStream<Uint8Array>({

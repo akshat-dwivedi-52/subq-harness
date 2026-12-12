@@ -12,7 +12,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "agent-accelerator": "^1.0.0",
+    "agent-accelerator": "1.5.0",
     "katex": "^0.19.1",
     "lucide-react": "^1.89.0",
     "next": "16.5.1",

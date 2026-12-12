@@ -7,6 +7,8 @@ import {
   FileVideo,
   Maximize2,
   Minimize2,
+  ShieldAlert,
+  ShieldCheck,
   Square,
   Telescope,
   Upload,
@@ -238,7 +240,9 @@ const InputBox = () => {
   const addDrawerRef = useRef<HTMLDivElement>(null);
   const addButtonRef = useRef<HTMLButtonElement>(null);
   const [showModelDrawer, setShowModelDrawer] = useState(false);
-  const { state, send, stop, clearError } = useChat();
+  const { state, send, stop, clearError, projectId, setApprovalMode } =
+    useChat();
+  const autoAccept = state.approvalMode === "accept-edits";
   const { busy, online, configured, error, draft, researchReady } = state;
   const research = researchOn && researchReady;
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -795,6 +799,30 @@ const InputBox = () => {
               <Image src="/icons/plus.svg" width={20} height={20} alt="" />
             </button>
 
+            {projectId && (
+              <button
+                type="button"
+                className={`tool-pill${autoAccept ? " active" : ""}`}
+                aria-pressed={autoAccept}
+                onClick={() =>
+                  void setApprovalMode(autoAccept ? "manual" : "accept-edits")
+                }
+                title={
+                  autoAccept
+                    ? "Edits to files go ahead without asking (deleting and commands still ask). Click to ask before every change."
+                    : "The agent asks before it changes a file or runs a command. Click to let edits go ahead without asking (deleting and commands still ask)."
+                }
+              >
+                {autoAccept ? (
+                  <ShieldAlert size={17} strokeWidth={1.75} />
+                ) : (
+                  <ShieldCheck size={17} strokeWidth={1.75} />
+                )}
+                <span className="label">
+                  {autoAccept ? "Auto-accept edits" : "Asks before changes"}
+                </span>
+              </button>
+            )}
             {research && (
               <button
                 type="button"

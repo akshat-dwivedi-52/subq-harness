@@ -14,6 +14,7 @@ import type {
   UserMessage,
 } from "@/lib/protocol";
 import { groupReplies } from "@/lib/reply-groups";
+import ApprovalCard from "./ApprovalCard";
 import { useChat } from "./ChatProvider";
 import EmptyState from "./EmptyState";
 import Reply from "./Reply";
@@ -75,6 +76,15 @@ function toTurns(messages: ChatMessage[]): Turn[] {
 /** The conversation: scrolls inside the window, follows the newest text while the reader is at the bottom, and keeps its bottom padding in step with the prompt box. */
 const Messages = () => {
   const { state } = useChat();
+  // Questions whose tool call is not on screen (it should not happen, but a question nobody can see would stop the run until Stop is pressed) get a place above the messages.
+  const shownCalls = new Set(
+    state.messages.flatMap((m) =>
+      m.role === "assistant" ? (m.tools ?? []).map((t) => t.id) : [],
+    ),
+  );
+  const orphanApprovals = state.approvals.filter(
+    (a) => !a.callId || !shownCalls.has(a.callId),
+  );
   const scroller = useRef<HTMLDivElement>(null);
   // True while the reader is at (or near) the bottom: new text then keeps scrolling into view. Scrolling up lets go; sending a message or the jump button takes it back.
   const follow = useRef(true);
@@ -142,9 +152,16 @@ const Messages = () => {
     (last === undefined || last.role === "user") &&
     pending.length === 0;
 
+  // Nothing to show yet: the blank chat (its scroll area is laid out differently, see `.messages-scroll.blank`).
+  const blank = ready && turns.length === 0 && pending.length === 0;
+
   return (
     <>
-      <div className="messages-scroll" ref={scroller} onScroll={onScroll}>
+      <div
+        className={`messages-scroll${blank ? " blank" : ""}`}
+        ref={scroller}
+        onScroll={onScroll}
+      >
         <div className="column">
           {!configured && (
             <div className="banner" role="alert">
@@ -156,8 +173,14 @@ const Messages = () => {
             </div>
           )}
 
-          {ready && turns.length === 0 && pending.length === 0 && (
-            <EmptyState />
+          {blank && <EmptyState />}
+
+          {orphanApprovals.length > 0 && (
+            <div className="approval-dock">
+              {orphanApprovals.map((a) => (
+                <ApprovalCard key={a.id} approval={a} />
+              ))}
+            </div>
           )}
 
           {turns.map((turn) => (

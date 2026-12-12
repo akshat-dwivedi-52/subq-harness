@@ -133,7 +133,7 @@ export const WhatFields = ({
           label="System prompt"
           htmlFor={`${uid}-prompt`}
           error={errors.instructions}
-          hint="How the helper behaves on every run. It remembers nothing from earlier runs."
+          hint="How the sub agent behaves on every run. It remembers nothing from earlier runs."
         >
           <textarea
             id={`${uid}-prompt`}
@@ -319,7 +319,7 @@ export const AdvancedFields = ({
           <Field
             label="System prompt"
             htmlFor={`${uid}-prompt`}
-            hint="How the helper behaves on every run. Left empty, a plain default is used."
+            hint="How the sub agent behaves on every run. Left empty, a plain default is used."
           >
             <textarea
               id={`${uid}-prompt`}
@@ -346,7 +346,7 @@ export const AdvancedFields = ({
 
       <Field
         label="Tools"
-        hint="What the helper may use while it works. With none it answers from what the model knows."
+        hint="What the sub agent may use while it works. With none it answers from what the model knows."
       >
         {tools.length === 0 ? (
           <p className="field-hint">No tools are available yet.</p>
@@ -427,7 +427,7 @@ export const AdvancedFields = ({
       <Field
         label="Persona"
         htmlFor={`${uid}-role`}
-        hint="Optional: a short label for the helper, such as “analyst”."
+        hint="Optional: a short label for the sub agent, such as “analyst”."
       >
         <input
           id={`${uid}-role`}

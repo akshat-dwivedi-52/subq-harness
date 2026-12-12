@@ -1,9 +1,13 @@
 // The live conversations of this server process. Kept on globalThis because Next can give every route handler (and every hot reload) its own copy of this module:
 // they must all see the same conversations, or a message sent through one route would run in a different agent than the one the browser is watching.
 
+import { isProjectId } from "@/lib/projects";
 import type { ResearchActivity, ResearchLive } from "@/lib/protocol";
+import { createApprovals } from "./approvals";
 import { createChatAgent } from "./chat-agent";
+import { chats } from "./chats";
 import { Conversation } from "./conversation";
+import { projects } from "./projects";
 
 export { isConversationId } from "@/lib/chats";
 
@@ -42,22 +46,50 @@ export function takeConversation(id: string): Conversation | undefined {
 }
 
 /** The conversation with this id, opened (and resumed from its saved session) on first use. In: a valid id (check with isConversationId), out: the conversation. */
-export function getConversation(id: string): Conversation {
+export function getConversation(
+  id: string,
+  /** The project the page says this chat is in. Only a chat that is not saved yet takes it: a saved chat keeps the project it was started in. */
+  requestedProjectId?: string | null,
+): Conversation {
   let conversation = registry.conversations.get(id);
   if (!conversation) {
     // The Research Agent's steps reach the conversation through this: it exists before the conversation does.
     const sink: {
       push: (activity: ResearchActivity) => void;
       live: (key: string, live: ResearchLive) => void;
-    } = { push: () => {}, live: () => {} };
-    const { agent, research } = createChatAgent(
+      step: (activity: ResearchActivity) => void;
+    } = { push: () => {}, live: () => {}, step: () => {} };
+    const saved = chats.projectOf(id);
+    const wanted =
+      saved === undefined
+        ? isProjectId(requestedProjectId)
+          ? requestedProjectId
+          : undefined
+        : (saved ?? undefined);
+    const project = wanted ? projects.get(wanted) : undefined;
+    // Only a chat in a project has tools that change things, so only it has questions to ask.
+    const approvals = project ? createApprovals() : undefined;
+    const { agent, research, subagents } = createChatAgent(
       id,
       (activity) => sink.push(activity),
       (key, live) => sink.live(key, live),
+      (activity) => sink.step(activity),
+      project,
+      approvals?.gate,
     );
-    conversation = new Conversation(id, agent, undefined, research);
+    conversation = new Conversation(
+      id,
+      agent,
+      undefined,
+      research,
+      undefined,
+      project?.id,
+      approvals,
+      subagents,
+    );
     sink.push = (activity) => conversation?.researchActivity(activity);
     sink.live = (key, live) => conversation?.researchLive(key, live);
+    sink.step = (activity) => conversation?.subAgentStep(activity);
     registry.conversations.set(id, conversation);
     registry.sweeper ??= setInterval(sweep, 5 * 60_000).unref();
   }

@@ -135,10 +135,65 @@ describe("toolItems", () => {
       research: steps,
     });
     const items = toolItems(a, [b]);
-    expect(items.map((i) => [i.call.id, i.research === steps])).toEqual([
-      ["1", false],
-      ["2", true],
-      ["3", false],
+    expect(
+      items.map((i) => [i.call.id, i.research?.map((s) => s.id) ?? null]),
+    ).toEqual([
+      ["1", null],
+      ["2", ["s1"]],
+      ["3", null],
     ]);
+  });
+
+  describe("sub agents of the Main Agent", () => {
+    const step = (id: string, call?: string): ResearchActivity => ({
+      id,
+      kind: "search",
+      by: call ? "angle" : "lead",
+      label: id,
+      status: "done",
+      at: 1,
+      ...(call ? { call } : {}),
+    });
+
+    test("each sub agent call gets the steps tied to ITS id, side by side with others in one reply", () => {
+      const r = reply("r", {
+        tools: [
+          tool("sp-a", "subagents"),
+          tool("sp-b", "subagents"),
+          tool("w", "web_search"),
+        ],
+        research: [step("a1", "sp-a"), step("b1", "sp-b"), step("a2", "sp-a")],
+      });
+      const items = toolItems(r);
+      expect(
+        items.map((i) => [i.call.id, i.research?.map((s) => s.id) ?? null]),
+      ).toEqual([
+        ["sp-a", ["a1", "a2"]],
+        ["sp-b", ["b1"]],
+        ["w", null],
+      ]);
+    });
+
+    test("a research call never gets a sub agent's steps, and the live words go to both kinds of call", () => {
+      const live = { "sp-a": { text: "Looking" } };
+      const r = reply("r", {
+        tools: [tool("dr", "deep-research"), tool("sp-a", "subagents")],
+        research: [step("lead-1"), step("a1", "sp-a")],
+        researchLive: live,
+      });
+      const [research, sub] = toolItems(r);
+      expect(research?.research?.map((s) => s.id)).toEqual(["lead-1"]);
+      expect(sub?.research?.map((s) => s.id)).toEqual(["a1"]);
+      expect(research?.live).toBe(live);
+      expect(sub?.live).toBe(live);
+    });
+
+    test("a close or list call has no steps (it only has the generic request and result)", () => {
+      const r = reply("r", {
+        tools: [tool("c1", "subagents")],
+        research: [step("x", "someone-else")],
+      });
+      expect(toolItems(r)[0]?.research).toEqual([]);
+    });
   });
 });

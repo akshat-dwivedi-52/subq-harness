@@ -315,7 +315,7 @@ export function validateForm(
   else if (form.name.trim().length > NAME_MAX)
     bad.name = `A name is at most ${NAME_MAX} characters.`;
   if (mode.kind === "edit" && form.instructions.trim() === "")
-    bad.instructions = "Say how the helper should behave.";
+    bad.instructions = "Say how the sub agent should behave.";
   if (form.task.trim() === "") bad.task = "Say what it should do on each run.";
 
   const base = mode.kind === "edit" ? mode.base : undefined;

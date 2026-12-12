@@ -257,7 +257,7 @@ describe("historyToChat with tool calls", () => {
       {
         id: "s1",
         kind: "search" as const,
-        by: "Helper 1",
+        by: "Sub Agent 1",
         label: "q",
         status: "done" as const,
         at: 1,
@@ -396,5 +396,65 @@ describe("historyToChat with SubQ's encrypted reasoning", () => {
       { role: "assistant", content: [{ type: "thinking", thinking: token }] },
     ]);
     expect(reply).toMatchObject({ thinking: "", thinkingHidden: true });
+  });
+});
+
+describe("historyToChat with background sub agents", () => {
+  const launch = {
+    xml: "[worker angle-1a2b3c4d] started in background (task angle-1a2b3c4d-0). Reply to the user now.",
+  };
+  const history: Message[] = [
+    { role: "user", content: "Compare two things." },
+    {
+      role: "assistant",
+      content: [
+        {
+          type: "tool_call",
+          id: "s1",
+          name: "subagents",
+          arguments: { command: "spawn", name: "angle", task: "x" },
+        },
+      ],
+    },
+    {
+      role: "tool",
+      content: [{ type: "tool_result", id: "s1", result: launch }],
+    } as unknown as Message,
+    {
+      role: "assistant",
+      content: [{ type: "text", text: "Started; I will tell you." }],
+    },
+    // what the SDK keeps when the sub agent answers: a user message of its own
+    {
+      role: "user",
+      content: "[worker angle-1a2b3c4d] replied:\nThe answer is 42.",
+    },
+    {
+      role: "assistant",
+      content: [{ type: "text", text: "The sub agent says 42." }],
+    },
+  ];
+
+  test("the answer is the call's result, not a message of the person, and the reply after it is the Main Agent's", () => {
+    const chat = historyToChat(history);
+    const users = chat.filter((m) => m.role === "user").map((m) => m.text);
+    expect(users).toEqual(["Compare two things."]);
+    const call = chat
+      .flatMap((m) => (m.role === "assistant" ? (m.tools ?? []) : []))
+      .find((t) => t.id === "s1");
+    expect(call).toMatchObject({ status: "done", result: "The answer is 42." });
+    const last = chat.at(-1);
+    expect(last?.role === "assistant" && last.text).toBe(
+      "The sub agent says 42.",
+    );
+  });
+
+  test("without an answer in the history the call shows its launch line (a live chat marks it running while the sub agent works)", () => {
+    const chat = historyToChat(history.slice(0, 4));
+    const call = chat
+      .flatMap((m) => (m.role === "assistant" ? (m.tools ?? []) : []))
+      .find((t) => t.id === "s1");
+    expect(call?.status).toBe("done");
+    expect(call?.result).toContain("started in background");
   });
 });

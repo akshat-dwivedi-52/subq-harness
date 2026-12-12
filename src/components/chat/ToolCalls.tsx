@@ -1,11 +1,14 @@
 "use client";
 
 import {
+  Bot,
   ChevronRight,
   Clock8,
+  FileText,
   Globe,
   type LucideIcon,
   Telescope,
+  Terminal,
   ToolCase,
 } from "lucide-react";
 import Link from "next/link";
@@ -14,7 +17,11 @@ import { duration } from "@/lib/format";
 import type { ToolCallInfo } from "@/lib/protocol";
 import type { ToolItem } from "@/lib/reply-groups";
 import { RESEARCH_TOOL } from "@/lib/research";
+import { drivenAgent } from "@/lib/subagents";
 import { describeTool, statusWord, type ToolIcon } from "@/lib/tools";
+import { AgentRow } from "./AgentRow";
+import ApprovalCard from "./ApprovalCard";
+import { useChat } from "./ChatProvider";
 import Collapsible from "./Collapsible";
 import ResearchPanel from "./ResearchPanel";
 
@@ -23,6 +30,8 @@ const ICONS: Record<ToolIcon, LucideIcon> = {
   globe: Globe,
   clock: Clock8,
   research: Telescope,
+  file: FileText,
+  terminal: Terminal,
 };
 
 // The request as the box shows it: a call with one text argument (the research brief) as that text, anything else as indented JSON.
@@ -57,6 +66,14 @@ const ToolRow = ({ call, research, live }: ToolItem) => {
     setWasRunning(running);
     if (isResearch) setOpen(running);
   }
+  // A tool that is waiting for the person's answer shows its question here, and opens by itself to do so.
+  const { state } = useChat();
+  const approval = state.approvals.find((a) => a.callId === call.id);
+  const [asked, setAsked] = useState(false);
+  if (asked !== (approval !== undefined)) {
+    setAsked(approval !== undefined);
+    if (approval) setOpen(true);
+  }
   const bodyId = `tool-${useId()}`;
   const { name, icon, query, actionId } = describeTool(call);
   const Icon = ICONS[icon];
@@ -65,12 +82,15 @@ const ToolRow = ({ call, research, live }: ToolItem) => {
   const hasActivity = isResearch && (running || (research?.length ?? 0) > 0);
   const hasResult = call.result !== undefined;
   // A lone box needs no label; with several they say which is which.
-  const waiting = running && !isResearch;
-  const sections = [hasActivity, hasArgs, hasResult || waiting].filter(
-    Boolean,
-  ).length;
+  const waiting = running && !isResearch && !approval;
+  const sections = [
+    hasActivity,
+    approval !== undefined,
+    hasArgs,
+    hasResult || waiting,
+  ].filter(Boolean).length;
   const label = (text: string) => (sections > 1 ? text : undefined);
-  const word = statusWord(call.status);
+  const word = approval ? "waiting for you" : statusWord(call.status);
 
   return (
     <li className="tool-row" data-status={call.status}>
@@ -103,6 +123,7 @@ const ToolRow = ({ call, research, live }: ToolItem) => {
               Open on the Scheduled page
             </Link>
           )}
+          {approval && <ApprovalCard approval={approval} />}
           {hasActivity && (
             <Section label={label("Activity")}>
               <ResearchPanel
@@ -137,12 +158,50 @@ const ToolRow = ({ call, research, live }: ToolItem) => {
   );
 };
 
+// The SDK's one-line header on a sub agent's answer ("[worker pricing-1a2b3c4d] replied:"): the row says who answered, so the Reply box shows only what was said.
+const WORKER_HEADER = /^\[worker [^\]]+\] (replied|failed):\s*/;
+
+/**
+ * A call that sends one of the Main Agent's own sub agents to work (starting it, or giving it more to do), drawn exactly like an agent of a deep research: a row that opens to what it was
+ * asked, every step it took (each search with its hits, each page with its text), what it is saying right now, and what it replied. It opens by itself while the sub agent works.
+ */
+const SubAgentRow = ({ call, research, live }: ToolItem) => {
+  const { name, query } = describeTool(call);
+  const task = typeof call.args.task === "string" ? call.args.task : undefined;
+  const result = call.result;
+  // The SDK reports a sub agent that broke as a normal answer that says "failed:": the row should say so too.
+  const failed =
+    result !== undefined && /^\[worker [^\]]+\] failed:/.test(result);
+  return (
+    <AgentRow
+      name={name}
+      icon={Bot}
+      query={query}
+      task={task}
+      reply={result?.replace(WORKER_HEADER, "")}
+      steps={research ?? []}
+      status={failed ? "error" : call.status}
+      ms={call.durationMs}
+      live={live?.[call.id]}
+      openWhileRunning
+    />
+  );
+};
+
 /** The tool calls of a stretch of the reply with nothing visible between them, as ONE bordered block (the reference harness's tool block): a row per call, its request and result a click away. */
 const ToolCalls = ({ items }: { items: ToolItem[] }) => (
   <ul className="tool-calls" aria-label="Tool calls">
-    {items.map((item) => (
-      <ToolRow key={item.call.id} {...item} />
-    ))}
+    {items.map((item) =>
+      drivenAgent({
+        id: item.call.id,
+        name: item.call.name,
+        arguments: item.call.args,
+      }) ? (
+        <SubAgentRow key={item.call.id} {...item} />
+      ) : (
+        <ToolRow key={item.call.id} {...item} />
+      ),
+    )}
   </ul>
 );
 

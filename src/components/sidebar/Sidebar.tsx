@@ -1,13 +1,16 @@
 "use client";
 
 import "@/styles/sidebar.css";
-import { Search } from "lucide-react";
+import { Folder, MessageSquare, Plus, Search, Trash2 } from "lucide-react";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { groupChats } from "@/lib/chats";
+import type { Project } from "@/lib/projects";
+import "@/styles/projects.css";
 import Brand from "../Brand";
 import { useChat } from "../chat/ChatProvider";
 import ChatRow from "./ChatRow";
+import ProjectDialog from "./ProjectDialog";
 import {
   isNarrow,
   leaveOverlay,
@@ -16,9 +19,71 @@ import {
   useSidebarOpen,
 } from "./store";
 
+// One project of the list: select it, or (after a second, explicit step) forget it. Forgetting never touches the folder.
+const ProjectRow = ({
+  project,
+  selected,
+  onSelect,
+  onForget,
+}: {
+  project: Project;
+  selected: boolean;
+  onSelect: () => void;
+  onForget: () => void;
+}) => {
+  const [confirming, setConfirming] = useState(false);
+  if (confirming)
+    return (
+      <li className="proj-confirm">
+        <span title="The folder and its files are not touched">
+          Remove “{project.name}”?
+        </span>
+        <button type="button" className="danger" onClick={onForget}>
+          Remove
+        </button>
+        <button type="button" onClick={() => setConfirming(false)}>
+          Keep
+        </button>
+      </li>
+    );
+  return (
+    <li className="proj-row">
+      <button
+        type="button"
+        className="proj-select"
+        aria-pressed={selected}
+        title={project.path}
+        onClick={onSelect}
+      >
+        <Folder size={16} aria-hidden="true" />
+        <span>{project.name}</span>
+      </button>
+      <button
+        type="button"
+        className="proj-forget"
+        aria-label={`Remove project ${project.name}`}
+        title="Remove from the list (the folder is not touched)"
+        onClick={() => setConfirming(true)}
+      >
+        <Trash2 size={14} aria-hidden="true" />
+      </button>
+    </li>
+  );
+};
+
 /** The saved chats, pinned ones on top, grouped by day; collapsible. Wide window: it pushes the page aside. Narrow window: it opens over the page. */
 const Sidebar = () => {
-  const { state, chats, chatsReady, openChat } = useChat();
+  const {
+    state,
+    chats,
+    chatsReady,
+    openChat,
+    projects,
+    projectId,
+    setProject,
+    removeProject,
+  } = useChat();
+  const [adding, setAdding] = useState(false);
   const open = useSidebarOpen();
   const [query, setQuery] = useState("");
   const pathname = usePathname();
@@ -46,10 +111,22 @@ const Sidebar = () => {
     return () => document.removeEventListener("keydown", onKey);
   }, []);
 
+  // The list shows the chats of the selected project (or, with none selected, the chats outside every project). A chat whose project was removed counts as outside.
+  const known = new Set(projects.map((p) => p.id));
+  const scoped = chats.filter(
+    (chat) =>
+      (chat.projectId && known.has(chat.projectId) ? chat.projectId : null) ===
+      projectId,
+  );
   const needle = query.trim().toLowerCase();
   const shown = needle
-    ? chats.filter((chat) => chat.title.toLowerCase().includes(needle))
-    : chats;
+    ? scoped.filter((chat) => chat.title.toLowerCase().includes(needle))
+    : scoped;
+  const choose = (id: string | null) => {
+    setProject(id);
+    // From the Scheduled page, choosing where to work goes back to the chat.
+    if (onSchedule) router.push("/");
+  };
   // `Date.now()` is read when the list changes, not on every render.
   const groups = groupChats(shown, chatsReady ? Date.now() : 0);
 
@@ -82,6 +159,44 @@ const Sidebar = () => {
           </label>
         </div>
 
+        <section className="side-projects" aria-label="Projects">
+          <div className="side-projects-head">
+            <h3>Projects</h3>
+            <button
+              type="button"
+              className="side-projects-add"
+              aria-label="Add a project"
+              title="Add a project: a folder the agent can work in"
+              onClick={() => setAdding(true)}
+            >
+              <Plus size={15} strokeWidth={1.75} aria-hidden="true" />
+            </button>
+          </div>
+          <ul>
+            <li className="proj-row">
+              <button
+                type="button"
+                className="proj-select"
+                aria-pressed={projectId === null}
+                title="Chats that are not in a project: no access to your files"
+                onClick={() => choose(null)}
+              >
+                <MessageSquare size={16} aria-hidden="true" />
+                <span>No project</span>
+              </button>
+            </li>
+            {projects.map((project) => (
+              <ProjectRow
+                key={project.id}
+                project={project}
+                selected={project.id === projectId}
+                onSelect={() => choose(project.id)}
+                onForget={() => void removeProject(project.id)}
+              />
+            ))}
+          </ul>
+        </section>
+
         <nav className="chat-scroll" aria-label="Saved chats">
           {!chatsReady && (
             <div className="chat-skeleton" aria-hidden="true">
@@ -92,12 +207,14 @@ const Sidebar = () => {
             </div>
           )}
 
-          {chatsReady && chats.length === 0 && (
+          {chatsReady && scoped.length === 0 && (
             <p className="chat-empty">
-              No saved chats yet. Your conversations will show up here.
+              {projectId
+                ? "No chats in this project yet. Start one and it will show up here."
+                : "No saved chats yet. Your conversations will show up here."}
             </p>
           )}
-          {chatsReady && chats.length > 0 && shown.length === 0 && (
+          {chatsReady && scoped.length > 0 && shown.length === 0 && (
             <p className="chat-empty">No chats match “{query.trim()}”.</p>
           )}
 
@@ -123,6 +240,7 @@ const Sidebar = () => {
           ))}
         </nav>
       </aside>
+      {adding && <ProjectDialog onClose={() => setAdding(false)} />}
     </>
   );
 };

@@ -4,6 +4,7 @@ import { z } from "zod";
 import type { ResearchActivity } from "@/lib/protocol";
 import { RESEARCH_TOOL } from "@/lib/research";
 import { HELPER_LIMITS, LEAD_LIMITS } from "@/lib/research-budget";
+import { launchedWorker } from "@/lib/subagents";
 import {
   createResearch,
   DEEP_RESEARCH_DESCRIPTION,
@@ -30,6 +31,15 @@ function script() {
         const hasResult = req.body.messages.some(
           (m: { role: string }) => m.role === "tool",
         );
+        // the lead waits for its helpers before it writes (they run in the background)
+        if (
+          sys.includes("ROLE:LEAD") &&
+          hasResult &&
+          !req.body.messages.some((x: { content?: unknown }) =>
+            String(x.content ?? "").includes("Every helper has answered"),
+          )
+        )
+          return { toolCalls: [{ name: "wait_for_helpers", arguments: {} }] };
         if (sys.includes("ROLE:MAIN"))
           return hasResult
             ? "The report says it is faster [1]."
@@ -139,8 +149,9 @@ function build() {
     ...faux.config,
     name: "subq",
     instructions: "ROLE:MAIN",
-    subagents: [research.spec],
+    tools: { "deep-research": research.tool },
   });
+  research.attach(main);
   return { main, research, activities, log };
 }
 
@@ -162,14 +173,34 @@ describe("the Research Agent as the Main Agent's tool", () => {
         for (const r of event.toolResults ?? []) results.push(r.result);
     const res = await stream.result();
     expect(res.text).toBe("The report says it is faster [1].");
-    // what the Main Agent was given back is the lead's report text
-    expect(String(results[0])).toContain("## Summary");
-    expect(String(results[0])).toContain("https://bench.test");
+    // the call returns at once with the launch line: the Main Agent is free while the research runs
+    const worker = launchedWorker(results[0]);
+    expect(worker).toBeDefined();
+    // and the report is what the worker answers when it settles
+    const report = await main.workers.wait(worker ?? "");
+    expect(report.text).toContain("## Summary");
+    expect(report.text).toContain("https://bench.test");
+  });
+
+  test("the research runs in the background: the Main Agent's run is over while the research still works, and a second research is refused until the first is done", async () => {
+    const { main, research, log } = build();
+    await main.run("go");
+    // the Main Agent has answered, and the research is still at work (its helpers have not finished searching)
+    expect(main.workers.list().some((w) => w.busy)).toBe(true);
+    expect(log.filter((l) => l.startsWith("end")).length).toBeLessThan(2);
+    const refusal = await research.tool.execute(
+      { task: "another" },
+      {} as never,
+    );
+    expect(String(refusal)).toContain("already running");
+    await main.workers.waitAll();
+    expect(main.workers.list().some((w) => w.busy)).toBe(false);
   });
 
   test("the helpers run IN PARALLEL: both searches start before either finishes", async () => {
     const { main, log } = build();
     await main.run("go");
+    await main.workers.waitAll(); // the research runs in the background: its report comes later
     const starts = log.filter((l) => l.startsWith("start")).length;
     const firstEnd = log.findIndex((l) => l.startsWith("end"));
     expect(starts).toBe(2);
@@ -179,6 +210,7 @@ describe("the Research Agent as the Main Agent's tool", () => {
   test("the hooks report every step: two helpers started, each with its own search, numbered by first appearance", async () => {
     const { main, activities } = build();
     await main.run("go");
+    await main.workers.waitAll(); // the research runs in the background: its report comes later
     const finished = activities.filter((a) => a.status !== "running");
     const helpers = finished.filter((a) => a.kind === "helper");
     expect(helpers.map((h) => h.label).sort()).toEqual([
@@ -191,7 +223,7 @@ describe("the Research Agent as the Main Agent's tool", () => {
     const searches = finished.filter((a) => a.kind === "search");
     expect(searches).toHaveLength(2);
     expect(new Set(searches.map((s) => s.by))).toEqual(
-      new Set(["Helper 1", "Helper 2"]),
+      new Set(["Sub Agent 1", "Sub Agent 2"]),
     );
     expect(searches.every((s) => s.detail === "2 results")).toBe(true);
     // each step announced itself running before it finished, under the same id
@@ -270,9 +302,11 @@ describe("the Research Agent as the Main Agent's tool", () => {
     const main = new Agent({
       ...faux.config,
       instructions: "ROLE:MAIN",
-      subagents: [research.spec],
+      tools: { "deep-research": research.tool },
     });
+    research.attach(main);
     await main.run("go");
+    await main.workers.waitAll(); // the research runs in the background: its report comes later
     expect(executed).toBe(HELPER_LIMITS.search); // the 9th and later never ran
     expect(
       activities.filter((a) => a.kind === "search" && a.status === "running"),
@@ -320,6 +354,14 @@ describe("the Research Agent as the Main Agent's tool", () => {
               );
               return { toolCalls: [spawn("licensing", "licences")] };
             }
+            // the helpers run in the background: the lead waits for them once, then writes
+            const waited = req.body.messages.some((m: { content?: unknown }) =>
+              String(m.content ?? "").includes("Every helper has answered"),
+            );
+            if (!waited)
+              return {
+                toolCalls: [{ name: "wait_for_helpers", arguments: {} }],
+              };
             return "REPORT";
           }
           return req.body.messages.some(
@@ -352,9 +394,11 @@ describe("the Research Agent as the Main Agent's tool", () => {
     const main = new Agent({
       ...faux.config,
       instructions: "ROLE:MAIN",
-      subagents: [research.spec],
+      tools: { "deep-research": research.tool },
     });
+    research.attach(main);
     await main.run("go");
+    await main.workers.waitAll(); // the research runs in the background: its report comes later
     expect(refusal).toContain(
       'A helper named \\"Pricing\\" has already been started',
     );
@@ -364,14 +408,14 @@ describe("the Research Agent as the Main Agent's tool", () => {
       (a) => a.kind === "helper" && a.status !== "running",
     );
     expect(helpers.map((h) => [h.worker, h.label])).toEqual([
-      ["Helper 1", "prices"],
-      ["Helper 2", "licences"],
+      ["Sub Agent 1", "prices"],
+      ["Sub Agent 2", "licences"],
     ]);
     const steps = activities.filter(
       (a) => a.kind === "search" && a.status === "done",
     );
     expect(new Set(steps.map((s) => s.by))).toEqual(
-      new Set(["Helper 1", "Helper 2"]),
+      new Set(["Sub Agent 1", "Sub Agent 2"]),
     );
   });
 
@@ -383,6 +427,15 @@ describe("the Research Agent as the Main Agent's tool", () => {
           const hasResult = req.body.messages.some(
             (m: { role: string }) => m.role === "tool",
           );
+          // the lead waits for its helpers before it writes (they run in the background)
+          if (
+            sys.includes("ROLE:LEAD") &&
+            hasResult &&
+            !req.body.messages.some((x: { content?: unknown }) =>
+              String(x.content ?? "").includes("Every helper has answered"),
+            )
+          )
+            return { toolCalls: [{ name: "wait_for_helpers", arguments: {} }] };
           if (sys.includes("ROLE:MAIN"))
             return hasResult
               ? "done"
@@ -437,18 +490,36 @@ describe("the Research Agent as the Main Agent's tool", () => {
     const main = new Agent({
       ...faux.config,
       instructions: "ROLE:MAIN",
-      subagents: [research.spec],
+      tools: { "deep-research": research.tool },
     });
+    research.attach(main);
     await main.run("go");
+    await main.workers.waitAll(); // the research runs in the background: its report comes later
     const helperId = rows.find((r) => r.kind === "helper")?.id;
     expect(helperId).toBeDefined();
-    // every word came from the helper (never the Research Agent's own report, which the main stream carries), under its start row's id
-    expect(heard.length).toBeGreaterThan(0);
-    expect(heard.every(([key]) => key === helperId)).toBe(true);
-    const said = heard.map(([, text]) => text ?? "").join("|");
+    // the helper's words are under its start row's id, and the Research Agent's own words (heard from its call, under the call's id) never are
+    expect(
+      heard.some(
+        ([key, text]) =>
+          key === helperId && text?.includes("Checking the first source"),
+      ),
+    ).toBe(true);
+    for (const [key, text] of heard) {
+      if (key === helperId) expect(text).not.toContain("THE LEAD");
+      else expect(text).not.toContain("Checking the first source");
+    }
+    const said = heard
+      .filter(([key]) => key === helperId)
+      .map(([, text]) => text ?? "")
+      .join("|");
     expect(said).toContain("Checking the first source.");
     expect(said).toContain("THE HELPER'S FINAL REPLY");
-    expect(said).not.toContain("THE LEAD'S REPORT");
+    // the Research Agent's own report is heard too, under its call's id (not the helper's)
+    const lead = heard
+      .filter(([key]) => key !== helperId)
+      .map(([, text]) => text ?? "")
+      .join("|");
+    expect(lead).toContain("THE LEAD'S REPORT");
   });
 
   test("a research agent without a listener works exactly as before (nothing is wrapped)", () => {
@@ -463,6 +534,7 @@ describe("the Research Agent as the Main Agent's tool", () => {
   test("a research's spending is counted in the Main Agent's own totals", async () => {
     const { main } = build();
     await main.run("go");
+    await main.workers.waitAll(); // the research runs in the background: its report comes later
     const total = main.usageReport().total;
     // more than the Main Agent's own two model calls: the lead and the helpers are in it
     expect(total.turns).toBeGreaterThan(2);

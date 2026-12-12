@@ -1,0 +1,414 @@
+/* Projects: the block in the sidebar, and the "add a project" dialog. Same tokens as the rest (--c-*, --ui-*). */
+
+/* ---------- The sidebar block ---------- */
+
+.side-projects {
+  flex-shrink: 0;
+  padding: 0 8px 12px;
+}
+
+.side-projects-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 0 4px 8px;
+}
+
+.side-projects-head h3 {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 20px;
+  color: var(--ui-muted);
+}
+
+.side-projects-add {
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: none;
+  display: grid;
+  cursor: pointer;
+  border-radius: 6px;
+  place-items: center;
+  color: var(--ui-muted);
+  background: transparent;
+}
+
+.side-projects-add:hover,
+.side-projects-add:focus-visible {
+  outline: none;
+  color: var(--c-text-hover);
+  background-color: var(--c-hover-strong);
+}
+
+.side-projects ul {
+  margin: 0;
+  padding: 0;
+  gap: 2px;
+  display: grid;
+  max-height: 168px;
+  overflow-y: auto;
+  list-style: none;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.proj-row {
+  position: relative;
+}
+
+.proj-select {
+  gap: 8px;
+  width: 100%;
+  height: 28px;
+  border: none;
+  display: flex;
+  cursor: pointer;
+  font-size: 14px;
+  line-height: 20px;
+  text-align: left;
+  padding: 0 28px 0 8px;
+  align-items: center;
+  border-radius: 8px;
+  color: var(--c-text);
+  background-color: transparent;
+  font-family: var(--font-geist-sans);
+  transition:
+    color 0.12s ease,
+    background-color 0.12s ease;
+}
+
+.proj-select svg {
+  flex-shrink: 0;
+  color: var(--ui-muted);
+}
+
+.proj-select span {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.proj-row:hover .proj-select,
+.proj-select:focus-visible {
+  outline: none;
+  color: var(--c-text-hover);
+  background-color: var(--c-hover);
+}
+
+.proj-select[aria-pressed="true"] {
+  color: var(--c-text-hover);
+  background-color: var(--c-hover-strong);
+}
+
+.proj-select[aria-pressed="true"] svg {
+  color: var(--c-text-hover);
+}
+
+.proj-forget {
+  top: 2px;
+  right: 2px;
+  width: 24px;
+  height: 24px;
+  opacity: 0;
+  padding: 0;
+  border: none;
+  display: grid;
+  cursor: pointer;
+  position: absolute;
+  border-radius: 6px;
+  place-items: center;
+  color: var(--ui-muted);
+  background: transparent;
+}
+
+.proj-row:hover .proj-forget,
+.proj-row:focus-within .proj-forget {
+  opacity: 1;
+}
+
+.proj-forget:hover,
+.proj-forget:focus-visible {
+  outline: none;
+  color: var(--c-error);
+  background-color: var(--c-hover-strong);
+}
+
+@media (hover: none) {
+  .proj-forget {
+    opacity: 1;
+  }
+}
+
+.proj-confirm {
+  gap: 6px;
+  height: 28px;
+  display: flex;
+  font-size: 13px;
+  padding: 0 4px 0 8px;
+  align-items: center;
+  color: var(--c-text);
+}
+
+.proj-confirm span {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.proj-confirm button {
+  height: 22px;
+  padding: 0 8px;
+  border: none;
+  cursor: pointer;
+  font-size: 12px;
+  border-radius: 6px;
+  color: var(--c-text);
+  background-color: var(--c-hover-strong);
+  font-family: var(--font-geist-sans);
+}
+
+.proj-confirm button.danger {
+  color: #fff;
+  background-color: var(--c-error);
+}
+
+/* ---------- The blank chat inside a project ---------- */
+
+.empty-project {
+  gap: 6px;
+  display: inline-flex;
+  max-width: 100%;
+  margin-top: 6px;
+  font-size: 13px;
+  line-height: 20px;
+  padding: 3px 10px;
+  align-items: center;
+  border-radius: 999px;
+  color: var(--ui-muted);
+  background-color: var(--ui-fill);
+  border: 1px solid var(--ui-border);
+  font-family: var(--font-geist-sans);
+}
+
+.empty-project svg {
+  flex-shrink: 0;
+}
+
+.empty-project span {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+/* ---------- The "add a project" dialog ---------- */
+
+.proj-backdrop {
+  inset: 0;
+  z-index: 600;
+  display: grid;
+  position: fixed;
+  padding: 16px;
+  place-items: center;
+  animation: fade-in 0.15s ease;
+  background-color: color-mix(in srgb, #000 40%, transparent);
+}
+
+.proj-scrim {
+  inset: 0;
+  padding: 0;
+  border: none;
+  cursor: default;
+  position: absolute;
+  background: transparent;
+}
+
+.proj-dialog {
+  z-index: 1;
+  position: relative;
+  gap: 12px;
+  display: flex;
+  padding: 20px;
+  max-height: 100%;
+  border-radius: 16px;
+  flex-direction: column;
+  width: min(560px, 100%);
+  color: var(--c-text);
+  background-color: var(--c-surface);
+  border: 1px solid var(--ui-border);
+  font-family: var(--font-geist-sans);
+  box-shadow:
+    0 2px 6px rgba(0, 0, 0, 0.05),
+    0 24px 64px rgba(0, 0, 0, 0.18);
+}
+
+.proj-dialog-head {
+  gap: 12px;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+}
+
+.proj-dialog-head h2 {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 600;
+  line-height: 26px;
+}
+
+.proj-dialog-head p {
+  margin: 2px 0 0;
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--ui-muted);
+}
+
+.proj-x {
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: none;
+  display: grid;
+  cursor: pointer;
+  flex-shrink: 0;
+  border-radius: 8px;
+  place-items: center;
+  color: var(--ui-muted);
+  background: transparent;
+}
+
+.proj-x:hover,
+.proj-x:focus-visible {
+  outline: none;
+  color: var(--c-text);
+  background-color: var(--ui-fill);
+}
+
+.proj-path input {
+  width: 100%;
+  height: 36px;
+  outline: none;
+  font-size: 14px;
+  padding: 0 12px;
+  border-radius: 10px;
+  color: var(--c-text);
+  background-color: transparent;
+  border: 1px solid var(--ui-border);
+  font-family: var(--font-geist-mono), monospace;
+}
+
+.proj-path input:focus {
+  border-color: var(--ui-muted);
+}
+
+.proj-folders {
+  margin: 0;
+  padding: 4px;
+  min-height: 120px;
+  overflow-y: auto;
+  max-height: 300px;
+  list-style: none;
+  border-radius: 12px;
+  border: 1px solid var(--ui-border);
+}
+
+.proj-folders button {
+  gap: 10px;
+  width: 100%;
+  height: 34px;
+  border: none;
+  display: flex;
+  cursor: pointer;
+  font-size: 14px;
+  text-align: left;
+  padding: 0 10px;
+  align-items: center;
+  border-radius: 8px;
+  color: var(--c-text);
+  background: transparent;
+  font-family: var(--font-geist-sans);
+}
+
+.proj-folders button svg {
+  flex-shrink: 0;
+  color: var(--ui-muted);
+}
+
+.proj-folders button span {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.proj-folders button:hover,
+.proj-folders button:focus-visible {
+  outline: none;
+  background-color: var(--ui-fill);
+}
+
+.proj-none {
+  font-size: 13px;
+  padding: 8px 10px;
+  color: var(--ui-muted);
+}
+
+.proj-error {
+  margin: 0;
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--c-error);
+}
+
+.proj-foot {
+  gap: 12px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.proj-hidden {
+  gap: 8px;
+  display: flex;
+  cursor: pointer;
+  font-size: 13px;
+  align-items: center;
+  color: var(--ui-muted);
+}
+
+.proj-buttons {
+  gap: 8px;
+  display: flex;
+}
+
+.proj-btn {
+  height: 36px;
+  cursor: pointer;
+  font-size: 14px;
+  padding: 0 16px;
+  border-radius: 50px;
+  color: var(--c-text);
+  background-color: var(--ui-fill);
+  border: 1px solid var(--ui-border);
+  font-family: var(--font-geist-sans);
+}
+
+.proj-btn:hover:not(:disabled) {
+  background-color: var(--c-hover);
+}
+
+.proj-btn.primary {
+  color: var(--c-bg);
+  border-color: var(--c-text);
+  background-color: var(--c-text);
+}
+
+.proj-btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}

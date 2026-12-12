@@ -25,19 +25,19 @@ const spawn = (
 describe("groupResearch", () => {
   test("every helper gets its own steps, in the order they happened, and the Research Agent keeps its own", () => {
     const view = groupResearch([
-      spawn("p1", "Helper 1"),
-      spawn("p2", "Helper 2"),
-      row("a", "search", "Helper 2"),
-      row("b", "search", "Helper 1"),
-      row("c", "read", "Helper 2"),
+      spawn("p1", "Sub Agent 1"),
+      spawn("p2", "Sub Agent 2"),
+      row("a", "search", "Sub Agent 2"),
+      row("b", "search", "Sub Agent 1"),
+      row("c", "read", "Sub Agent 2"),
       row("d", "search", "lead"),
-      row("e", "tool", "Helper 1"),
+      row("e", "tool", "Sub Agent 1"),
     ]);
     expect(
       view.helpers.map((h) => [h.worker, h.steps.map((s) => s.id)]),
     ).toEqual([
-      ["Helper 1", ["b", "e"]],
-      ["Helper 2", ["a", "c"]],
+      ["Sub Agent 1", ["b", "e"]],
+      ["Sub Agent 2", ["a", "c"]],
     ]);
     expect(view.lead.map((s) => s.id)).toEqual(["d"]);
     expect(view.helpers[0]?.spawn?.id).toBe("p1");
@@ -45,9 +45,9 @@ describe("groupResearch", () => {
 
   test("a helper's status is its start row's; the start row is a row of the Research Agent's, not a step", () => {
     const view = groupResearch([
-      spawn("p1", "Helper 1", { status: "running" }),
-      spawn("p2", "Helper 2", { status: "error" }),
-      spawn("p3", "Helper 3"),
+      spawn("p1", "Sub Agent 1", { status: "running" }),
+      spawn("p2", "Sub Agent 2", { status: "error" }),
+      spawn("p3", "Sub Agent 3"),
     ]);
     expect(view.helpers.map((h) => h.status)).toEqual([
       "running",
@@ -59,18 +59,18 @@ describe("groupResearch", () => {
 
   test("steps of a helper that has no start row still make a group, and its status comes from its steps", () => {
     const going = groupResearch([
-      row("a", "search", "Helper 3", { status: "running" }),
+      row("a", "search", "Sub Agent 3", { status: "running" }),
     ]);
     expect(going.helpers).toEqual([
       {
-        worker: "Helper 3",
+        worker: "Sub Agent 3",
         steps: [expect.objectContaining({ id: "a" })],
         status: "running",
       },
     ]);
     const ended = groupResearch([
-      row("a", "search", "Helper 3"),
-      row("b", "read", "Helper 3", { status: "error" }),
+      row("a", "search", "Sub Agent 3"),
+      row("b", "read", "Sub Agent 3", { status: "error" }),
     ]);
     expect(ended.helpers[0]?.status).toBe("done");
     expect(ended.helpers[0]?.spawn).toBeUndefined();
@@ -97,15 +97,15 @@ describe("groupResearch", () => {
     ).toBe("done");
     expect(stepsStatus([])).toBe("done");
     expect(
-      groupResearch([row("a", "search", "Helper 3", { status: "stopped" })])
+      groupResearch([row("a", "search", "Sub Agent 3", { status: "stopped" })])
         .helpers[0]?.status,
     ).toBe("stopped");
   });
 
   test("a start row that arrives after its helper's steps does not make a second group", () => {
     const view = groupResearch([
-      row("a", "search", "Helper 1"),
-      spawn("p1", "Helper 1"),
+      row("a", "search", "Sub Agent 1"),
+      spawn("p1", "Sub Agent 1"),
     ]);
     expect(view.helpers).toHaveLength(1);
     expect(view.helpers[0]?.spawn?.id).toBe("p1");

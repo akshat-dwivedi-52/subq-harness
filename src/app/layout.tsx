@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { Geist, Geist_Mono, Inter } from "next/font/google";
+import { Geist, Geist_Mono, Inter, Libre_Baskerville } from "next/font/google";
 import { ChatProvider } from "@/components/chat/ChatProvider";
 import DeliveryPills from "@/components/DeliveryPills";
 import Rail from "@/components/Rail";
@@ -13,6 +13,11 @@ const inter = Inter({ variable: "--font-inter", subsets: ["latin"] });
 const geistSans = Geist({ variable: "--font-geist-sans", subsets: ["latin"] });
 const geistMono = Geist_Mono({
   variable: "--font-geist-mono",
+  subsets: ["latin"],
+});
+// The typeface of the name "SubQ Harness" (the same one genesis uses for its wordmark).
+const libreBaskerville = Libre_Baskerville({
+  variable: "--font-libre-baskerville",
   subsets: ["latin"],
 });
 
@@ -29,7 +34,7 @@ export default function RootLayout({
     <html
       lang="en"
       suppressHydrationWarning
-      className={`${inter.variable} ${geistSans.variable} ${geistMono.variable}`}
+      className={`${inter.variable} ${geistSans.variable} ${geistMono.variable} ${libreBaskerville.variable}`}
     >
       <head>
         {/* Before the first paint: the remembered theme goes on <html>, so a dark page never flashes white */}

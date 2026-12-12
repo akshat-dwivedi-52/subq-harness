@@ -54,6 +54,8 @@
    set before the first paint by the script in layout.tsx), 0 while it is closed, and 0 on a narrow window, where the open panel covers the card instead of pushing it.
    --card-gap is the space between the card and the window's edges. --stage-w is the card's width, for things that size themselves to the page. */
 :root {
+  /* The display typeface: the name "SubQ Harness" and the page titles. Everything that is interface (buttons, tables, forms, chat text) stays in the sans. */
+  --font-display: var(--font-libre-baskerville), Georgia, serif;
   --rail-w: 52px;
   --sidebar-width: 288px;
   --sidebar-w: var(--sidebar-width);
@@ -206,13 +208,14 @@ button {
   gap: 9px;
   display: flex;
   font-size: 16px;
-  font-weight: 500;
+  font-weight: 400;
   line-height: 22px;
   align-items: center;
-  letter-spacing: -0.1px;
+  letter-spacing: 0;
   color: var(--c-text);
   text-decoration: none;
-  font-family: var(--font-geist-sans);
+  /* The name is set in the display typeface, in the sidebar and on the blank chat alike (a serif, so it needs no weight to stand apart from the interface's sans) */
+  font-family: var(--font-display);
 }
 
 .brand img {

@@ -264,3 +264,102 @@ describe("clipping", () => {
     expect(typeof resultText(circular)).toBe("string");
   });
 });
+
+describe("the Main Agent's sub agent calls", () => {
+  const helper = (
+    args: Record<string, unknown>, // a sub agent call
+  ) => describeTool(call({ name: "subagents", args }));
+
+  test("starting one says its name and what it was asked", () => {
+    const row = helper({
+      command: "spawn",
+      name: "pricing",
+      task: "Find the   price of\nthe Pro plan.",
+    });
+    expect(row.name).toBe("Sub Agent");
+    expect(row.query).toBe("Start “pricing” · Find the price of the Pro plan.");
+  });
+
+  test("asking and closing use the helper's name, without the random tail the SDK adds", () => {
+    expect(
+      helper({
+        command: "message",
+        id: "pricing-1a2b3c4d",
+        task: "Now the free plan.",
+      }).query,
+    ).toBe("Ask “pricing” · Now the free plan.");
+    expect(helper({ command: "close", id: "pricing-1a2b3c4d" }).query).toBe(
+      "Close “pricing”",
+    );
+    // a name that merely ends in hex-looking letters is not cut
+    expect(helper({ command: "close", id: "my-helper" }).query).toBe(
+      "Close “my-helper”",
+    );
+  });
+
+  test("listing, and a call with too little to say", () => {
+    expect(helper({ command: "list" }).query).toBe("List sub agents");
+    expect(helper({ command: "spawn" }).query).toBe("Start");
+  });
+
+  test("a long task is cut to one line", () => {
+    const row = helper({
+      command: "spawn",
+      name: "a",
+      task: "word ".repeat(80),
+    });
+    expect(row.query.length).toBeLessThan(170);
+    expect(row.query.endsWith("…")).toBe(true);
+  });
+});
+
+describe("the file tools of a project", () => {
+  const row = (name: string, args: Record<string, unknown>) =>
+    describeTool(call({ name, args }));
+
+  test("each is a row named for what it does, with the path it touched", () => {
+    expect(row("read_file", { path: "src/a.ts" })).toEqual({
+      name: "Read file",
+      icon: "file",
+      query: "src/a.ts",
+    });
+    expect(row("write_file", { path: "notes.md", content: "x" }).name).toBe(
+      "Write file",
+    );
+    expect(
+      row("edit_file", { path: "a.ts", old_string: "x", new_string: "y" })
+        .query,
+    ).toBe("a.ts");
+    expect(row("delete_path", { path: "old" })).toMatchObject({
+      name: "Delete",
+      query: "old",
+    });
+  });
+
+  test("a listing, a search and a move say what they are about", () => {
+    expect(row("list_files", {}).query).toBe("the project folder");
+    expect(row("list_files", { path: "src" }).query).toBe("src");
+    expect(
+      row("search_files", { pattern: "TODO", path: "src", glob: "*.ts" }).query,
+    ).toBe("“TODO” in src (*.ts)");
+    expect(row("search_files", { pattern: "TODO" }).query).toBe("“TODO”");
+    expect(row("move_path", { from: "a.txt", to: "b/a.txt" })).toMatchObject({
+      name: "Move",
+      query: "a.txt → b/a.txt",
+    });
+  });
+});
+
+describe("the bash tool", () => {
+  test("its row is the command on one line", () => {
+    expect(
+      describeTool(
+        call({ name: "bash", args: { command: "bun test\n  --bail" } }),
+      ),
+    ).toEqual({
+      name: "Run command",
+      icon: "terminal",
+      query: "bun test --bail",
+    });
+  });
+});

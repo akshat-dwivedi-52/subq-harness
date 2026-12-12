@@ -1,6 +1,7 @@
 // How the Research Agent's tool calls become the live activity list under a `deep_research` call. The SDK's hooks tell us every tool call of the Research Agent AND of the helpers it
 // starts (with who made it); this turns that into three kinds of row: searches, pages read, and helpers started. Pure: the server feeds it, the browser only reads its output.
 import type { ResearchActivity, ResearchSource } from "./protocol";
+import { agentNameOfId, launchedWorker } from "./subagents";
 
 /** What a hook says about the call and where it ran (the parts of the SDK's types this needs). */
 export interface HookCall {
@@ -64,6 +65,11 @@ export function hostOf(url: string): string | undefined {
   }
 }
 
+/** A sub agent's name as the chat shows it. Researches saved before the rename carry "Helper 2": they read "Sub Agent 2" too. */
+export function agentLabel(name: string): string {
+  return name.replace(/^Helper (\d+)$/, "Sub Agent $1");
+}
+
 /** The name the Main Agent calls the Research Agent by. The SDK builds it from the agent's spec; a test checks that it really is this. */
 export const RESEARCH_TOOL = "deep-research";
 
@@ -92,6 +98,10 @@ export const KEEP = {
 } as const;
 
 export interface ResearchTracker {
+  /** A helper that was started in the background has answered (`error` when it failed): its row ends with its reply. */
+  helperSettled(workerId: string, reply: string, error?: string): void;
+  /** The ids of the helpers started in the background that have not answered yet. */
+  unsettledHelpers(): string[];
   /** A tool call is about to run. */
   before(call: HookCall, where: HookWhere): void;
   /** A tool call has finished (`isError` when it failed). */
@@ -107,6 +117,59 @@ export interface ResearchTracker {
   claimHelper(name: string): boolean;
   /** A new research starts: helper numbering begins again at 1. */
   reset(): void;
+}
+
+/**
+ * What a tool call is, as one step: a search, a page, or any other tool. Nothing for the SDK's `subagents` tool, which starts or manages a sub agent and is not a step of anything.
+ * Shared by the research tracker and the Main Agent's sub agent tracker, so a step looks the same under both.
+ */
+export function stepOf(
+  call: HookCall,
+): { kind: "search" | "read" | "tool"; label: string } | undefined {
+  const a = call.arguments;
+  if (call.name === "web_search")
+    return { kind: "search", label: clip(str(a.query) ?? "", 140) };
+  if (call.name === "web_fetch")
+    return { kind: "read", label: str(a.url) ?? "" };
+  if (call.name === "subagents") return undefined;
+  return { kind: "tool", label: call.name };
+}
+
+/** How a step went and what is kept of what it returned (hits, the start of a page or a tool's result, the reason it failed). */
+export function summarizeStep(
+  kind: "search" | "read" | "tool",
+  result: { result: unknown; isError?: boolean },
+): {
+  status: "done" | "error";
+  detail?: string;
+  keep: Pick<ResearchActivity, "sources" | "text">;
+} {
+  const text = resultAsText(result.result);
+  const status = result.isError ? "error" : "done";
+  let detail: string | undefined;
+  let keep: Pick<ResearchActivity, "sources" | "text"> = {};
+  if (kind === "search" && !result.isError) {
+    const sources = hitsOf(result.result);
+    detail = sources
+      ? `${sources.length} ${sources.length === 1 ? "result" : "results"}`
+      : undefined;
+    if (sources) keep = { sources };
+  } else if (kind === "read" && !result.isError) {
+    const page = result.result as
+      | { title?: unknown; text?: unknown }
+      | undefined;
+    detail = str(page?.title);
+    if (str(page?.text))
+      keep = { text: clip(str(page?.text) ?? "", KEEP.excerpt) };
+  } else if (kind === "tool" && !result.isError) {
+    if (text.trim()) keep = { text: clip(text.trim(), KEEP.excerpt) };
+    detail = clip(text.replace(/\s+/g, " ").trim(), 100) || undefined;
+  }
+  if (status === "error") {
+    if (!detail) detail = clip(text.replace(/\s+/g, " "), 140);
+    if (!keep.text) keep = { ...keep, text: clip(text.trim(), KEEP.excerpt) };
+  }
+  return { status, ...(detail ? { detail } : {}), keep };
 }
 
 // What a search found, kept as short hits.
@@ -141,9 +204,11 @@ export function createResearchTracker(
   /** The Research Agent's own name: it is what tells its calls from a helper's. */
   leadName = "research-agent",
 ): ResearchTracker {
-  // The label ("Helper 2") of every helper, by the name it was given; and the rows still going.
+  // The label ("Sub Agent 2") of every helper, by the name it was given; and the rows still going.
   const helpers = new Map<string, string>();
   const open = new Map<string, ResearchActivity>();
+  // A helper started in the background (SDK 1.5.0) is still at work after its start call has answered: its row stays running until it settles (`helperSettled`).
+  const launched = new Map<string, { callId: string; workerId: string }>();
   const key = (name: string): string => name.trim().toLowerCase();
 
   // The label of whoever made a call; a helper not seen before (its name was never claimed) gets the next number.
@@ -152,7 +217,7 @@ export function createResearchTracker(
     const k = key(name);
     let label = helpers.get(k);
     if (!label) {
-      label = `Helper ${helpers.size + 1}`;
+      label = `Sub Agent ${helpers.size + 1}`;
       helpers.set(k, label);
     }
     return label;
@@ -162,10 +227,6 @@ export function createResearchTracker(
     call: HookCall,
   ): { kind: ResearchActivity["kind"]; label: string } | undefined => {
     const a = call.arguments;
-    if (call.name === "web_search")
-      return { kind: "search", label: clip(str(a.query) ?? "", 140) };
-    if (call.name === "web_fetch")
-      return { kind: "read", label: str(a.url) ?? "" };
     if (call.name === "subagents")
       return str(a.command) === "spawn"
         ? {
@@ -176,7 +237,7 @@ export function createResearchTracker(
             ),
           }
         : undefined;
-    return { kind: "tool", label: call.name };
+    return stepOf(call);
   };
 
   return {
@@ -219,26 +280,22 @@ export function createResearchTracker(
       const what = describe(call);
       if (!started && !what) return;
       const text = resultAsText(result.result);
+      const workerId = launchedWorker(result.result);
+      if (what?.kind === "helper" && !result.isError && workerId) {
+        // started in the background: the row goes on until the helper has answered
+        launched.set(key(agentNameOfId(workerId)), {
+          callId: call.id,
+          workerId,
+        });
+        return;
+      }
       let status: ResearchActivity["status"] = result.isError
         ? "error"
         : "done";
       let detail: string | undefined;
       let keep: Pick<ResearchActivity, "sources" | "text"> = {};
       const kind = started?.kind ?? what?.kind;
-      if (kind === "search" && !result.isError) {
-        const sources = hitsOf(result.result);
-        detail = sources
-          ? `${sources.length} ${sources.length === 1 ? "result" : "results"}`
-          : undefined;
-        if (sources) keep = { sources };
-      } else if (kind === "read" && !result.isError) {
-        const page = result.result as
-          | { title?: unknown; text?: unknown }
-          | undefined;
-        detail = str(page?.title);
-        if (str(page?.text))
-          keep = { text: clip(str(page?.text) ?? "", KEEP.excerpt) };
-      } else if (kind === "helper") {
+      if (kind === "helper") {
         const reply = text.replace(WORKER_HEADER, "");
         // "failed:" is a helper that broke; "Error:" is the SDK refusing the request itself (a name or a task was missing).
         if (/^\[worker [^\]]+\] failed:/.test(text) || /^Error:/.test(text)) {
@@ -246,14 +303,17 @@ export function createResearchTracker(
           detail = clip(reply.replace(/\s+/g, " "), 140);
         }
         if (reply.trim()) keep = { text: clip(reply.trim(), KEEP.reply) };
-      } else if (kind === "tool" && !result.isError) {
-        if (text.trim()) keep = { text: clip(text.trim(), KEEP.excerpt) };
-        detail = clip(text.replace(/\s+/g, " ").trim(), 100) || undefined;
-      }
-      if (status === "error") {
-        if (!detail) detail = clip(text.replace(/\s+/g, " "), 140);
-        if (!keep.text)
-          keep = { ...keep, text: clip(text.trim(), KEEP.excerpt) };
+        if (status === "error") {
+          if (!detail) detail = clip(text.replace(/\s+/g, " "), 140);
+          if (!keep.text)
+            keep = { ...keep, text: clip(text.trim(), KEEP.excerpt) };
+        }
+      } else {
+        // a search, a page, any other tool: summed up the same way under a research and under the Main Agent's sub agents
+        const summary = summarizeStep(kind ?? "tool", result);
+        status = summary.status;
+        detail = summary.detail;
+        keep = summary.keep;
       }
       const base: ResearchActivity = started ?? {
         id: call.id,
@@ -272,6 +332,28 @@ export function createResearchTracker(
       };
       open.delete(call.id);
       emit(done);
+    },
+    helperSettled(workerId, reply, error) {
+      const name = key(agentNameOfId(workerId));
+      const hit = launched.get(name);
+      const started = hit ? open.get(hit.callId) : undefined;
+      if (!hit || !started) return;
+      launched.delete(name);
+      open.delete(hit.callId);
+      const failed = error !== undefined;
+      const text = (failed ? error : reply).replace(WORKER_HEADER, "");
+      emit({
+        ...started,
+        status: failed ? "error" : "done",
+        ...(failed ? { detail: clip(text.replace(/\s+/g, " "), 140) } : {}),
+        ...(text.trim()
+          ? { text: clip(text.trim(), failed ? KEEP.excerpt : KEEP.reply) }
+          : {}),
+        ms: Math.max(0, now() - started.at),
+      });
+    },
+    unsettledHelpers() {
+      return [...launched.values()].map((h) => h.workerId);
     },
   };
 }

@@ -1,0 +1,119 @@
+/* The question a tool asks before it changes something: inside the tool's row, so it is read next to what it is about. Ported from the reference harness's approval card. */
+
+.approval {
+  padding: 12px;
+  border-radius: 12px;
+  color: var(--c-text);
+  background-color: var(--c-surface);
+  border: 1px solid var(--ui-muted);
+  font-family: var(--font-geist-sans);
+}
+
+.approval-head {
+  gap: 10px;
+  display: flex;
+  align-items: center;
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 22px;
+}
+
+.approval-head svg {
+  flex-shrink: 0;
+  color: var(--c-warn);
+}
+
+.approval-title {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.approval-who {
+  margin: 2px 0 0 28px;
+  font-size: 13px;
+  color: var(--ui-muted);
+}
+
+.approval-detail {
+  margin: 10px 0 0;
+  padding: 8px 12px;
+  max-height: 260px;
+  overflow: auto;
+  font-size: 13px;
+  line-height: 20px;
+  border-radius: 8px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  background-color: var(--ui-fill);
+  font-family: var(--font-geist-mono), monospace;
+}
+
+.approval-detail.command {
+  color: var(--c-text);
+}
+
+.approval-detail .add {
+  color: #2f8f4e;
+}
+
+.approval-detail .del {
+  color: #d14343;
+}
+
+:root[data-theme="dark"] .approval-detail .add {
+  color: #4cc774;
+}
+
+:root[data-theme="dark"] .approval-detail .del {
+  color: #ef6b6b;
+}
+
+.approval-actions {
+  gap: 8px;
+  display: flex;
+  flex-wrap: wrap;
+  margin-top: 12px;
+}
+
+.approval-actions button {
+  height: 32px;
+  cursor: pointer;
+  padding: 0 14px;
+  font-size: 14px;
+  border-radius: 999px;
+  color: var(--c-text);
+  background-color: var(--c-surface);
+  border: 1px solid var(--ui-border);
+  font-family: var(--font-geist-sans);
+  transition: background-color 0.15s ease;
+}
+
+.approval-actions button:hover:not(:disabled),
+.approval-actions button:focus-visible {
+  outline: none;
+  background-color: var(--ui-fill);
+}
+
+.approval-actions button.approve {
+  color: var(--c-bg);
+  border-color: var(--c-text);
+  background-color: var(--c-text);
+}
+
+.approval-actions button.approve:hover:not(:disabled),
+.approval-actions button.approve:focus-visible {
+  opacity: 0.85;
+  background-color: var(--c-text);
+}
+
+.approval-actions button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+/* A question with no row to sit in (its call is not on screen): above the prompt box, so it can always be answered */
+.approval-dock {
+  gap: 8px;
+  display: grid;
+  margin-top: 16px;
+}

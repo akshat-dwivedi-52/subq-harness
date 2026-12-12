@@ -9,7 +9,13 @@ import {
 } from "@/lib/protocol";
 import { withoutOpaqueReasoning } from "@/lib/reasoning";
 import { withoutResearchHint } from "@/lib/research";
+import { launchedWorker } from "@/lib/subagents";
 import { clipArgs, resultText } from "@/lib/tools";
+import type { MessageTimes } from "./timings";
+
+// A sub agent's answer as the SDK keeps it in the history: "[worker <id>] replied: <text>" (or "failed: <why>"). Not something the person said.
+const DELIVERED = /^\[worker ([^\]]+)\] (replied|failed):\s*([\s\S]*)$/;
+
 import { ATTACHED_FILE } from "./attachments";
 
 /** What the SDK's error result says when a tool was aborted (Stop pressed while it ran). */
@@ -55,6 +61,8 @@ export interface HistoryOptions {
   running?: boolean;
   /** What the research calls of this chat did, by call id (see research-log.ts): it goes on the reply that made the call. */
   research?: Readonly<Record<string, readonly ResearchActivity[]>>;
+  /** How long each turn, tool call and run took (see timings.ts): put on the replies and calls, so a chat opened again shows the times it showed live. */
+  times?: MessageTimes;
 }
 
 /**
@@ -68,10 +76,29 @@ export function historyToChat(
   const out: ChatMessage[] = [];
   // Every call by id, to give it its result when the tool message comes.
   const calls = new Map<string, ToolCallInfo>();
+  // The sub agents a call started in the background, by call: their answers come back later, as messages of their own (below).
+  const launches = new Map<string, string>();
+  // Those answers, by sub agent id: the SDK keeps each one as a user message ("[worker <id>] replied: ...").
+  const deliveries = new Map<
+    string,
+    { status: "done" | "error" | "stopped"; text: string }
+  >();
   messages.forEach((message, index) => {
     if (message.role === "user") {
       const { text, attachments } = userParts(message.content);
       if (text === RETRY_NOTE) return;
+      const delivered = DELIVERED.exec(text);
+      if (delivered) {
+        const [, worker, kind, body] = delivered;
+        const status =
+          kind === "replied"
+            ? "done"
+            : /cancel|stopp/i.test(body ?? "")
+              ? "stopped"
+              : "error";
+        deliveries.set(worker ?? "", { status, text: body ?? "" });
+        return;
+      }
       out.push({ role: "user", id: `h${index}`, text, attachments });
       return;
     }
@@ -81,6 +108,10 @@ export function historyToChat(
         if (part.type !== "tool_result") continue;
         const call = calls.get(part.id);
         if (!call) continue;
+        const worker = launchedWorker(part.result);
+        if (worker) launches.set(call.id, worker);
+        const took = options.times?.tools.get(call.id);
+        if (took !== undefined) call.durationMs = took;
         const text = resultText(part.result);
         // Stop aborts a running tool, and the SDK saves that as an error result: it is a stop, not a failure.
         if (part.isError && text.includes(TOOL_ABORTED)) {
@@ -120,6 +151,7 @@ export function historyToChat(
       }
     if (!text && !thinking && !hidden && tools.length === 0) return;
     const saved = tools.flatMap((t) => options.research?.[t.id] ?? []);
+    const turn = options.times?.turns.get(index);
     out.push({
       role: "assistant",
       id: `h${index}`,
@@ -128,6 +160,8 @@ export function historyToChat(
       ...(tools.length > 0 ? { tools } : {}),
       ...(saved.length > 0 ? { research: saved } : {}),
       ...(hidden ? { thinkingHidden: true } : {}),
+      ...(turn?.thinkingMs ? { thinkingMs: turn.thinkingMs } : {}),
+      ...(turn ? { durationMs: turn.durationMs } : {}),
       status: "done",
     });
   });
@@ -138,5 +172,14 @@ export function historyToChat(
         call.status = "stopped";
         call.result = NO_RESULT_NOTE;
       }
+  // A sub agent's answer is its call's result (a sub agent still at work, with no answer yet, stays running).
+  for (const [callId, worker] of launches) {
+    const answer = deliveries.get(worker);
+    const call = calls.get(callId);
+    if (answer && call) {
+      call.status = answer.status;
+      call.result = answer.text;
+    }
+  }
   return out;
 }

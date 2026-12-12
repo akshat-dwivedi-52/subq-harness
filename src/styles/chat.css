@@ -9,6 +9,11 @@
   scrollbar-gutter: stable both-edges;
 }
 
+/* Blank chat: no top padding, and below only the prompt box itself (not its fade band), so the empty state can be centred between the card's top edge and the prompt box */
+.messages-scroll.blank {
+  padding: 0 0 calc(var(--input-clearance, 300px) - var(--input-fade, 120px));
+}
+
 .column {
   width: min(722px, calc(var(--stage-w) - 32px));
   margin: 0 auto;
@@ -589,14 +594,15 @@
 .empty {
   gap: 10px;
   display: flex;
-  /* The group sits exactly midway between the card's top edge and the top of the prompt box: the same space above and below it. (The scroll area has 48px of padding above;
-     the 120px fade is part of --input-clearance but is not free space, so it is added back, and the top padding is taken off twice.) */
+  /* The blank chat has nothing to scroll under the prompt box's fade, so (see `.messages-scroll.blank`) its scroll area keeps no room for the fade and none above: this block is as tall
+     as what is left, from the card's top edge to the top of the prompt box, and centres its content in it. Equal space above and below, at any window size; a window too short for the
+     content simply scrolls. The 24px keeps the content off the edges when that happens. */
   min-height: calc(
     var(--stage-h) -
     var(--input-clearance, 300px) +
-    var(--input-fade, 120px) -
-    96px
+    var(--input-fade, 120px)
   );
+  padding: 24px 0;
   text-align: center;
   align-items: center;
   flex-direction: column;
@@ -608,20 +614,20 @@
 .empty-brand {
   margin-bottom: 6px;
   font-size: 22px;
-  font-weight: 500;
+  font-weight: 400;
   line-height: 30px;
-  letter-spacing: -0.3px;
+  letter-spacing: 0;
   color: var(--ui-muted);
-  font-family: var(--font-geist-sans);
+  font-family: var(--font-display);
 }
 
 .empty h1 {
   margin: 0;
   font-size: 28px;
-  font-weight: 600;
+  font-weight: 400;
   line-height: 36px;
-  letter-spacing: -0.5px;
-  font-family: var(--font-geist-sans);
+  letter-spacing: -0.3px;
+  font-family: var(--font-display);
 }
 
 .empty p {

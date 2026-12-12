@@ -1,6 +1,7 @@
 // What the server and the browser say to each other. Types only (plus two tiny constants), so both sides import it.
 
 /** How a message that arrives while a reply is still being written is handled. `ask` is a message sent to an idle conversation. */
+import type { ApprovalInfo, ApprovalMode, Decision } from "./approvals";
 export type SendMode = "ask" | "steer" | "queue" | "interrupt";
 export const BUSY_MODES = ["steer", "queue", "interrupt"] as const;
 
@@ -72,7 +73,7 @@ export interface ResearchActivity {
   id: string;
   /** `helper` is the Research Agent starting a helper (the helper's steps are the other rows whose `by` is its `worker`); `tool` is any other tool a step called. */
   kind: "search" | "read" | "helper" | "tool";
-  /** Who did it: "lead" (the Research Agent itself) or "Helper 2" (one of the parallel helpers it started, numbered in the order it started them). */
+  /** Who did it: "lead" (the Research Agent itself) or "Sub Agent 2" (one of the parallel sub agents it started, numbered in the order it started them; researches saved before the rename say "Helper 2"). */
   by: string;
   /** The query, the address, the tool's name, or what the helper was asked. */
   label: string;
@@ -83,9 +84,11 @@ export interface ResearchActivity {
   /** When it began (milliseconds since 1970), and how long it took once it ended. */
   at: number;
   ms?: number;
-  /** A `helper` row: the name its steps carry in `by` ("Helper 2"), and the whole of what it was asked (`label` is the one-line version). */
+  /** A `helper` row: the name its steps carry in `by` ("Sub Agent 2"), and the whole of what it was asked (`label` is the one-line version). */
   worker?: string;
   task?: string;
+  /** A step of one of the MAIN AGENT's own sub agents (not of a research): the id of the `subagents` call (a start or a follow-up message) that was sending that sub agent to work. `by` is its name. */
+  call?: string;
   /** A search: what it found. */
   sources?: ResearchSource[];
   /** A page: the start of its text. A `helper` row: what the helper replied. A tool: what it returned. An error: what went wrong. (Cut when long.) */
@@ -124,14 +127,16 @@ export interface AssistantMessage {
   researchLive?: Record<string, ResearchLive>;
   /** SubQ returned (part of) the reasoning encrypted: it is not shown, and this says it existed. */
   thinkingHidden?: boolean;
-  /** When the first reasoning arrived and when it stopped (the answer began, or the reply ended), in this browser's milliseconds. A reply restored from disk has no timing. */
+  /** When the first reasoning arrived and when it stopped (the answer began, or the reply ended), in this browser's milliseconds. A reply restored from disk has none of these: it has `thinkingMs` instead. */
   thinkingStartedAt?: number;
   thinkingEndedAt?: number;
+  /** How long the model spent on its reasoning, as the SDK recorded it: what a reply restored from disk shows ("Thought for 9s"), since it has no browser timing. */
+  thinkingMs?: number;
   status: AssistantStatus;
   /** Why the model stopped when that is worth a note (`length`, `max_turns`, `content_filter`...). Normal ends leave it out. */
   finishReason?: string;
   error?: string;
-  /** Wall-clock time of the run, for the footer of a finished reply. */
+  /** How long this turn took (its model request to the end of its tools), for the footer of a finished reply. */
   durationMs?: number;
 }
 
@@ -147,6 +152,9 @@ export interface PendingMessage {
 
 export interface Snapshot {
   t: "snapshot";
+  /** Questions waiting for the person (a tool wants to change something), and whether edits are let through without asking. A page that opens in the middle needs both. */
+  approvals: ApprovalInfo[];
+  approvalMode: ApprovalMode;
   conversationId: string;
   messages: ChatMessage[];
   pending: PendingMessage[];
@@ -167,6 +175,8 @@ export interface ChatSummary {
   pinned: boolean;
   /** When it was pinned (pinned chats are listed most recently pinned first); null when not pinned. */
   pinnedAt: number | null;
+  /** The project this chat belongs to; null for a chat outside any project. */
+  projectId: string | null;
   createdAt: number;
   /** Last activity, milliseconds since 1970. */
   updatedAt: number;
@@ -185,6 +195,18 @@ export type ServerEvent =
   | { t: "thinking"; id: string; delta: string }
   /** The reasoning of this reply arrives as an opaque encrypted token: nothing of it is sent, only this. */
   | { t: "thinking_hidden"; id: string }
+  /** A tool asks the person before it changes something (see lib/approvals.ts); `approval_done` closes the question, whoever answered it. */
+  | { t: "approval"; approval: ApprovalInfo }
+  | { t: "approval_done"; id: string; decision: Decision }
+  | { t: "approval_mode"; mode: ApprovalMode }
+  /** A sub agent started in the background has settled: its call (in the reply `replyId`) gets its answer. */
+  | {
+      t: "subagent_done";
+      callId: string;
+      replyId: string;
+      status: "done" | "error" | "stopped";
+      text: string;
+    }
   /** What a running agent of the research is saying changed (`live` null: it said all it will). `key` is a helper's start row id, or the research call's id for the Research Agent. */
   | { t: "research_live"; id: string; key: string; live: ResearchLive | null }
   /** The Research Agent did, or finished, something: the row with this id is added or updated. */

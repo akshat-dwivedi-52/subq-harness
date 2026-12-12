@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { ResearchActivity } from "./protocol";
 import {
+  agentLabel,
   createResearchTracker,
   helperTopic,
   hostOf,
@@ -176,13 +177,17 @@ describe("createResearchTracker", () => {
     const by = Object.fromEntries(
       rows.filter((r) => r.kind === "search").map((r) => [r.id, r.by]),
     );
-    expect(by).toEqual({ a: "Helper 2", b: "Helper 1", c: "Helper 2" });
+    expect(by).toEqual({
+      a: "Sub Agent 2",
+      b: "Sub Agent 1",
+      c: "Sub Agent 2",
+    });
     const started = rows.filter((r) => r.kind === "helper");
     // the whole assignment is kept for reading (without the date line every task starts with)
     expect(started[0]?.task).toBe("compare the runtimes");
     expect(started.map((h) => [h.label, h.by, h.worker])).toEqual([
-      ["compare the runtimes", "lead", "Helper 1"],
-      ["benchmarks", "lead", "Helper 2"],
+      ["compare the runtimes", "lead", "Sub Agent 1"],
+      ["benchmarks", "lead", "Sub Agent 2"],
     ]);
   });
 
@@ -192,8 +197,8 @@ describe("createResearchTracker", () => {
     tracker.before(search("a", "q"), helper("ops burden "));
     tracker.before(search("b", "q"), helper("stranger"));
     expect(rows.filter((r) => r.kind === "search").map((r) => r.by)).toEqual([
-      "Helper 1",
-      "Helper 2",
+      "Sub Agent 1",
+      "Sub Agent 2",
     ]);
   });
 
@@ -203,7 +208,7 @@ describe("createResearchTracker", () => {
     expect(tracker.claimHelper("Pricing")).toBe(false);
     expect(tracker.claimHelper("ops")).toBe(true);
     tracker.before(spawn("p2", "second", "ops"), LEAD);
-    expect(rows[0]?.worker).toBe("Helper 2");
+    expect(rows[0]?.worker).toBe("Sub Agent 2");
     tracker.reset();
     expect(tracker.claimHelper("pricing")).toBe(true);
   });
@@ -212,7 +217,7 @@ describe("createResearchTracker", () => {
     const { tracker, rows } = tracked();
     tracker.before(search("x", "own search"), LEAD);
     tracker.before(search("y", "a helper's search"), helper("pricing"));
-    expect(rows.map((r) => r.by)).toEqual(["lead", "Helper 1"]);
+    expect(rows.map((r) => r.by)).toEqual(["lead", "Sub Agent 1"]);
   });
 
   test("a helper that failed is an error row; one that replied keeps its reply without the header", () => {
@@ -243,7 +248,7 @@ describe("createResearchTracker", () => {
     expect(ended[1]?.text).toBe(
       "- finding one (https://e.test/1)\n- finding two",
     );
-    expect(ended[0]?.worker).toBe("Helper 1");
+    expect(ended[0]?.worker).toBe("Sub Agent 1");
   });
 
   test("a start the SDK refused (it answers 'Error: ...' as text) is an error row, not a helper that finished", () => {
@@ -317,7 +322,11 @@ describe("createResearchTracker", () => {
     tracker.before(search("a2", "x"), helper("two"));
     tracker.reset();
     tracker.before(search("b", "y"), helper("three"));
-    expect(rows.map((r) => r.by)).toEqual(["Helper 1", "Helper 2", "Helper 1"]);
+    expect(rows.map((r) => r.by)).toEqual([
+      "Sub Agent 1",
+      "Sub Agent 2",
+      "Sub Agent 1",
+    ]);
   });
 });
 
@@ -409,5 +418,15 @@ describe("helpers for showing it", () => {
     expect(resultAsText("plain")).toBe("plain");
     expect(resultAsText({ xml: "from a helper" })).toBe("from a helper");
     expect(resultAsText({ a: 1 })).toBe('{"a":1}');
+  });
+});
+
+describe("agentLabel", () => {
+  test("a research saved before the rename ('Helper 2') reads as a sub agent too; anything else is left alone", () => {
+    expect(agentLabel("Helper 2")).toBe("Sub Agent 2");
+    expect(agentLabel("Helper 12")).toBe("Sub Agent 12");
+    expect(agentLabel("Sub Agent 3")).toBe("Sub Agent 3");
+    expect(agentLabel("Research Agent")).toBe("Research Agent");
+    expect(agentLabel("the Helper 2 team")).toBe("the Helper 2 team");
   });
 });

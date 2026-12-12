@@ -64,7 +64,12 @@ export async function POST(request: Request) {
 
   try {
     const { prompt, attachments } = await buildPrompt(text, files);
-    const used = getConversation(conversationId).send({
+    const used = getConversation(
+      conversationId,
+      typeof form.get("projectId") === "string"
+        ? String(form.get("projectId"))
+        : undefined,
+    ).send({
       text: text || (files.length > 0 ? "See the attached file(s)." : ""),
       prompt,
       attachments,

@@ -40,16 +40,42 @@ const MESSAGES: { text: string; research?: boolean }[] = [
   // questions that need today's facts: the Main Agent now answers these with a web search of its own
   { text: "What is the latest stable version of Node.js?" },
   { text: "Who won the most recent Formula 1 Grand Prix?" },
+  // questions that split into parts: the Main Agent may start sub agents of its own for these
+  {
+    text: "Use three sub agents in parallel, one each, to compare Postgres, MySQL and SQLite for a small SaaS: three bullets per database.",
+  },
+  {
+    text: "Compare the free tiers of Pinecone, Qdrant Cloud and Weaviate Cloud side by side. Give each its own sub agent.",
+  },
 ];
+// PROJECT_DIR=/some/folder: measure as a chat INSIDE a project (it has the file tools), with messages that are about its files too. Without it, a chat outside any project.
+const projectDir = process.env.PROJECT_DIR;
+const project = projectDir
+  ? { id: "p-measure-0001", name: "measure", path: projectDir, createdAt: 1 }
+  : undefined;
+if (project)
+  MESSAGES.push(
+    { text: "List the files in this project and tell me what it is." },
+    { text: "Read README.md and summarise it in two sentences." },
+    { text: "Create a file hello.txt that says hello." },
+    { text: "Run ls in this project and show me the output." },
+    { text: "Run the tests for this project." },
+  );
 const SAMPLES = 6;
 
 async function sample(
   message: string,
   research = false,
 ): Promise<"opaque" | "readable" | "none"> {
-  const { agent } = createChatAgent(
+  const { agent, research: researchAgent } = createChatAgent(
     `rate-${Math.random().toString(36).slice(2, 10)}`,
+    undefined,
+    undefined,
+    undefined,
+    project,
   );
+  // As the app does it: the tool is offered to the Main Agent only for a message sent with Deep research switched on.
+  if (research) researchAgent?.enable(true);
   const stream = agent.stream(
     message,
     research ? { additionalContext: RESEARCH_ON_CONTEXT } : {},

@@ -10,7 +10,12 @@ import type {
   ServerEvent,
 } from "@/lib/protocol";
 import { RESEARCH_TOOL } from "@/lib/research";
+import { createSubAgentTracker, MAIN_AGENT_NAME } from "@/lib/subagents";
+import { createApprovals } from "./approvals";
+import { hearSubAgents } from "./chat-agent";
 import { Conversation } from "./conversation";
+import { createFileTools } from "./files";
+import { helperSetup } from "./helpers";
 import { createResearch } from "./research";
 import { createResearchLog } from "./research-log";
 
@@ -305,6 +310,15 @@ describe("a chat that can do deep research", () => {
           const hasResult = req.body.messages.some(
             (m: { role: string }) => m.role === "tool",
           );
+          // the lead waits for its helpers before it writes (they run in the background)
+          if (
+            sys.includes("ROLE:LEAD") &&
+            hasResult &&
+            !req.body.messages.some((x: { content?: unknown }) =>
+              String(x.content ?? "").includes("Every helper has answered"),
+            )
+          )
+            return { toolCalls: [{ name: "wait_for_helpers", arguments: {} }] };
           if (sys.includes("ROLE:MAIN")) {
             seenByMain.push(req.lastUserText);
             return hasResult
@@ -365,11 +379,12 @@ describe("a chat that can do deep research", () => {
       agent: { ...faux.config, instructions: "ROLE:LEAD" },
     });
     if (!research) throw new Error("no research");
+    // as the app builds it: the research tool is not in the Main Agent's tools until a message is sent with the switch on
     const agent = new Agent({
       ...faux.config,
       instructions: "ROLE:MAIN",
-      subagents: [research.spec],
     });
+    research.attach(agent);
     const conversation = new Conversation(
       "test-research",
       agent,
@@ -386,6 +401,9 @@ describe("a chat that can do deep research", () => {
   const done = (events: ServerEvent[]) =>
     events.some((e) => e.t === "state" && !e.busy) &&
     events.some((e) => e.t === "assistant_end");
+  // The research runs in the background: the chat's turn ends at its launch, and the research settles on its own later.
+  const settled = (events: ServerEvent[]) =>
+    events.some((e) => e.t === "subagent_done");
   async function until(events: ServerEvent[], ok: () => boolean) {
     const deadline = Date.now() + 8000;
     while (!ok()) {
@@ -409,7 +427,12 @@ describe("a chat that can do deep research", () => {
 
   test("the steps of the research are pushed under the reply that made the research call, each row added and then updated in place", async () => {
     const { conversation, events } = researchChat();
-    conversation.send({ text: "q", prompt: "q", attachments: [] });
+    conversation.send({
+      text: "q",
+      prompt: "q",
+      attachments: [],
+      research: true,
+    });
     await until(events, () => done(events));
     const startReply = events.find(
       (e) =>
@@ -430,7 +453,7 @@ describe("a chat that can do deep research", () => {
     expect(search.map((r) => r.activity.status)).toEqual(["running", "done"]);
     expect(search[0]?.activity.id).toBe(search[1]?.activity.id);
     expect(search[1]?.activity).toMatchObject({
-      by: "Helper 1",
+      by: "Sub Agent 1",
       label: "the query",
       detail: "1 result",
     });
@@ -448,7 +471,12 @@ describe("a chat that can do deep research", () => {
       open = resolve;
     });
     const { conversation, events } = researchChat(gate);
-    conversation.send({ text: "q", prompt: "q", attachments: [] });
+    conversation.send({
+      text: "q",
+      prompt: "q",
+      attachments: [],
+      research: true,
+    });
     await until(events, () =>
       events.some((e) => e.t === "research" && e.activity.kind === "search"),
     );
@@ -473,13 +501,18 @@ describe("a chat that can do deep research", () => {
 
   test("a research that ends is saved with its helper and its steps, and a reloaded chat (a new conversation over the same history) shows them", async () => {
     const { conversation, events, agent, log, research } = researchChat();
-    conversation.send({ text: "q", prompt: "q", attachments: [] });
+    conversation.send({
+      text: "q",
+      prompt: "q",
+      attachments: [],
+      research: true,
+    });
     await until(events, () => done(events));
     const saved = Object.values(log.load("test-research"))[0] ?? [];
     expect(saved.map((a) => [a.kind, a.by, a.status])).toEqual(
       expect.arrayContaining([
         ["helper", "lead", "done"],
-        ["search", "Helper 1", "done"],
+        ["search", "Sub Agent 1", "done"],
       ]),
     );
     expect(saved.find((a) => a.kind === "search")?.sources).toEqual([
@@ -510,21 +543,70 @@ describe("a chat that can do deep research", () => {
   test("a research that is stopped is saved too, with what was going marked as stopped", async () => {
     const never = new Promise<void>(() => {});
     const { conversation, events, log } = researchChat(never);
-    conversation.send({ text: "q", prompt: "q", attachments: [] });
+    conversation.send({
+      text: "q",
+      prompt: "q",
+      attachments: [],
+      research: true,
+    });
     await until(events, () =>
       events.some((e) => e.t === "research" && e.activity.kind === "search"),
     );
     conversation.stop();
-    await until(events, () => done(events));
+    await until(events, () => settled(events));
+    expect(events.find((e) => e.t === "subagent_done")).toMatchObject({
+      status: "stopped",
+    });
     const saved = Object.values(log.load("test-research"))[0] ?? [];
     expect(saved.length).toBeGreaterThan(0);
     expect(saved.some((a) => a.status === "running")).toBe(false);
     expect(saved.find((a) => a.kind === "search")?.status).toBe("stopped");
   });
 
+  test("the model is offered deep research only for a message sent with the switch on, and loses it again with the next message sent without it", async () => {
+    const { conversation, events, agent } = researchChat();
+    expect(agent.tools[RESEARCH_TOOL]).toBeUndefined();
+    conversation.send({
+      text: "q",
+      prompt: "q",
+      attachments: [],
+      research: true,
+    });
+    expect(agent.tools[RESEARCH_TOOL]).toBeDefined();
+    await until(events, () => settled(events));
+    // the research is over and the chat is idle: a message without the switch takes it away
+    conversation.send({ text: "thanks", prompt: "thanks", attachments: [] });
+    expect(agent.tools[RESEARCH_TOOL]).toBeUndefined();
+    await until(events, () => done(events));
+  });
+
+  test("while a research is still working the tool stays, so it can be steered (and the person can chat on)", async () => {
+    const never = new Promise<void>(() => {});
+    const { conversation, events, agent } = researchChat(never);
+    conversation.send({
+      text: "q",
+      prompt: "q",
+      attachments: [],
+      research: true,
+    });
+    await until(events, () =>
+      events.some((e) => e.t === "research" && e.activity.kind === "search"),
+    );
+    await until(events, () => events.some((e) => e.t === "state" && !e.busy));
+    conversation.send({ text: "and?", prompt: "and?", attachments: [] });
+    expect(agent.tools[RESEARCH_TOOL]).toBeDefined();
+    conversation.stop();
+    await until(events, () => settled(events));
+  });
+
   test("a chat with no research saves nothing", async () => {
     const { conversation, events, log } = researchChat();
-    conversation.send({ text: "q", prompt: "q", attachments: [] });
+    conversation.send({
+      text: "q",
+      prompt: "q",
+      attachments: [],
+      research: true,
+    });
     await until(events, () => done(events));
     expect(Object.keys(log.load("another-chat"))).toEqual([]);
   });
@@ -541,7 +623,12 @@ describe("a chat that can do deep research", () => {
       open = resolve;
     });
     const { conversation, events } = researchChat(gate);
-    conversation.send({ text: "q", prompt: "q", attachments: [] });
+    conversation.send({
+      text: "q",
+      prompt: "q",
+      attachments: [],
+      research: true,
+    });
     // the helper has said something and is now waiting on its search
     await until(events, () =>
       liveEvents(events).some((e) =>
@@ -565,7 +652,7 @@ describe("a chat that can do deep research", () => {
       joined?.role === "assistant" && joined.researchLive?.[key]?.text,
     ).toContain("Looking at the prices");
     open();
-    await until(events, () => done(events));
+    await until(events, () => settled(events));
     // the helper ended: its live text was taken back, and the research's end left nothing behind
     expect(
       liveEvents(events).some((e) => e.key === key && e.live === null),
@@ -577,7 +664,7 @@ describe("a chat that can do deep research", () => {
     ).toBe(false);
   });
 
-  test("the Research Agent's own words, as it writes them, are taken from the main stream under the research call's id", async () => {
+  test("the Research Agent's own words, as it writes them, are heard from its call (the run that made the call is over by then), under the research call's id", async () => {
     const { conversation, events } = researchChat();
     const heard: [string, string | undefined][] = [];
     const real = conversation.researchLive.bind(conversation);
@@ -585,20 +672,33 @@ describe("a chat that can do deep research", () => {
       heard.push([key, live.text]);
       real(key, live);
     };
-    conversation.send({ text: "q", prompt: "q", attachments: [] });
-    await until(events, () => done(events));
+    conversation.send({
+      text: "q",
+      prompt: "q",
+      attachments: [],
+      research: true,
+    });
+    await until(events, () => settled(events));
     const callId = events
       .flatMap((e) => (e.t === "tool_start" ? e.calls : []))
       .find((c) => c.name === RESEARCH_TOOL)?.id;
     expect(
       heard.some(([key, text]) => key === callId && text?.includes("Summary")),
     ).toBe(true);
+    // the Main Agent's run had already ended when it wrote them
+    const ended = events.findIndex((e) => e.t === "state" && !e.busy);
+    expect(ended).toBeGreaterThan(-1);
   });
 
   test("the Research Agent's words are taken back as soon as it acts: they are not 'now' while its helpers work", async () => {
     const never = new Promise<void>(() => {});
     const { conversation, events } = researchChat(never);
-    conversation.send({ text: "q", prompt: "q", attachments: [] });
+    conversation.send({
+      text: "q",
+      prompt: "q",
+      attachments: [],
+      research: true,
+    });
     await until(events, () =>
       events.some((e) => e.t === "research" && e.activity.kind === "helper"),
     );
@@ -636,7 +736,7 @@ describe("a chat that can do deep research", () => {
     conversation.researchActivity({
       id: "helper-step",
       kind: "search",
-      by: "Helper 1",
+      by: "Sub Agent 1",
       label: "q",
       status: "running",
       at: Date.now(),
@@ -656,7 +756,12 @@ describe("a chat that can do deep research", () => {
     const { conversation, events } = researchChat(never);
     // nothing runs yet
     conversation.researchLive("anything", { text: "x" });
-    conversation.send({ text: "q", prompt: "q", attachments: [] });
+    conversation.send({
+      text: "q",
+      prompt: "q",
+      attachments: [],
+      research: true,
+    });
     await until(events, () => liveEvents(events).length > 0);
     conversation.researchLive("not-a-helper", { text: "stray" });
     await Bun.sleep(300);
@@ -679,7 +784,12 @@ describe("a chat that can do deep research", () => {
   test("a flood of live text is sent at a gentle pace, and the last word wins", async () => {
     const never = new Promise<void>(() => {});
     const { conversation, events } = researchChat(never);
-    conversation.send({ text: "q", prompt: "q", attachments: [] });
+    conversation.send({
+      text: "q",
+      prompt: "q",
+      attachments: [],
+      research: true,
+    });
     await until(events, () =>
       events.some((e) => e.t === "research" && e.activity.kind === "helper"),
     );
@@ -736,5 +846,520 @@ describe("a chat that can do deep research", () => {
     });
     await until(off.events, () => done(off.events));
     expect(off.seenByMain[0]).not.toContain("Deep research");
+  });
+});
+
+describe("a chat whose Main Agent starts sub agents of its own", () => {
+  // Main (ROLE:MAIN) starts sub agents; each (ROLE:WORKER) says a line, then searches. The search waits for the test, so the test can look in the middle.
+  const homes: string[] = [];
+  afterEach(() => {
+    for (const home of homes.splice(0))
+      fs.rmSync(home, { recursive: true, force: true });
+  });
+  function subAgentChat(
+    options: { wait?: Promise<void>; names?: string[]; callId?: string } = {},
+  ) {
+    const names = options.names ?? ["angle"];
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), "subq-conv-subagents-"));
+    homes.push(home);
+    const log = createResearchLog(home);
+    const web_search = tool({
+      name: "web_search",
+      description: "s",
+      input: z.object({ query: z.string() }),
+      execute: async () => {
+        await options.wait;
+        return { results: [{ url: "https://x.test", title: "X" }] };
+      },
+    });
+    const faux = fauxProvider(
+      [
+        (req) => {
+          const sys = String(req.body.messages?.[0]?.content ?? "");
+          const hasResult = req.body.messages.some(
+            (m: { role: string }) => m.role === "tool",
+          );
+          // the lead waits for its helpers before it writes (they run in the background)
+          if (
+            sys.includes("ROLE:LEAD") &&
+            hasResult &&
+            !req.body.messages.some((x: { content?: unknown }) =>
+              String(x.content ?? "").includes("Every helper has answered"),
+            )
+          )
+            return { toolCalls: [{ name: "wait_for_helpers", arguments: {} }] };
+          if (sys.includes("ROLE:MAIN"))
+            return hasResult
+              ? "Here is what they found."
+              : {
+                  toolCalls: names.map((name) => ({
+                    ...(options.callId ? { id: options.callId } : {}),
+                    name: "subagents",
+                    arguments: {
+                      command: "spawn",
+                      name,
+                      task: `look into ${name}`,
+                      instructions: "ROLE:WORKER",
+                      tools: ["web_search"],
+                    },
+                  })),
+                };
+          return hasResult
+            ? "found it"
+            : {
+                text: "Checking the prices first. ",
+                toolCalls: [
+                  { name: "web_search", arguments: { query: "the query" } },
+                ],
+              };
+        },
+      ],
+      { repeatLast: true } as never,
+    );
+    const sink: { step: (a: ResearchActivity) => void } = { step: () => {} };
+    const tracker = createSubAgentTracker((a) => sink.step(a));
+    const setup = helperSetup({ web_search }, tracker);
+    const agent = new Agent({
+      ...faux.config,
+      // the name the app gives its Main Agent: the hooks tell its calls from its sub agents' by it
+      name: MAIN_AGENT_NAME,
+      instructions: "ROLE:MAIN",
+      tools: { web_search },
+      ...setup,
+      dynamicSubagents: {
+        ...setup.dynamicSubagents,
+        model: faux.config.model,
+      },
+    });
+    const conversation = new Conversation(
+      "test-subagents",
+      agent,
+      { recordMessage() {}, touch() {} },
+      undefined,
+      log,
+    );
+    sink.step = (a) => conversation.subAgentStep(a);
+    // as the app does: what a sub agent says is taken from its call, not from the run's stream (the run is over when it is still working)
+    hearSubAgents(agent, (key, live) => conversation.researchLive(key, live));
+    conversation.subscribe(() => {});
+    const events: ServerEvent[] = [];
+    conversation.subscribe((e) => events.push(e));
+    return { conversation, events, agent, log };
+  }
+  // A background sub agent settles after the Main Agent has answered (the run is over by then): wait for it.
+  const isDone = (events: ServerEvent[]) =>
+    events.some((e) => e.t === "subagent_done");
+  const isRunEnded = (events: ServerEvent[]) =>
+    events.some((e) => e.t === "state" && !e.busy);
+  async function waitFor(events: ServerEvent[], ok: () => boolean) {
+    const deadline = Date.now() + 8000;
+    while (!ok()) {
+      if (Date.now() > deadline)
+        throw new Error(
+          `timed out; events: ${events.map((e) => e.t).join(",")}`,
+        );
+      await Bun.sleep(10);
+    }
+  }
+  const steps = (events: ServerEvent[]) =>
+    events.filter(
+      (e): e is Extract<ServerEvent, { t: "research" }> => e.t === "research",
+    );
+  const spawnCall = (events: ServerEvent[]) => {
+    const start = events.find((e) => e.t === "tool_start");
+    return start?.t === "tool_start"
+      ? { replyId: start.id, calls: start.calls }
+      : { replyId: "", calls: [] };
+  };
+
+  test("what a sub agent does shows under the call that started it: the step is added, then updated in place, on the reply that made the call", async () => {
+    const { conversation, events } = subAgentChat();
+    conversation.send({ text: "go", prompt: "go", attachments: [] });
+    await waitFor(events, () => isDone(events));
+    const { replyId, calls } = spawnCall(events);
+    expect(calls).toHaveLength(1);
+    const rows = steps(events);
+    expect(rows.map((r) => r.activity.status)).toEqual(["running", "done"]);
+    expect(new Set(rows.map((r) => r.id))).toEqual(new Set([replyId]));
+    expect(rows[1]?.activity).toMatchObject({
+      kind: "search",
+      by: "angle",
+      call: calls[0]?.id,
+      label: "the query",
+      detail: "1 result",
+    });
+  });
+
+  test("every reply reports how long its own turn took, not only the last one", async () => {
+    const { conversation, events } = subAgentChat();
+    conversation.send({ text: "go", prompt: "go", attachments: [] });
+    await waitFor(events, () => isDone(events));
+    await waitFor(events, () => isRunEnded(events));
+    const ends = events.filter((e) => e.t === "assistant_end");
+    expect(ends.length).toBeGreaterThanOrEqual(2);
+    for (const end of ends)
+      expect(typeof (end.t === "assistant_end" && end.durationMs)).toBe(
+        "number",
+      );
+  });
+
+  test("what a background sub agent says as it works reaches the page under its call's id, after the run that started it has ended, and goes when it has answered", async () => {
+    let open!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      open = resolve;
+    });
+    const { conversation, events } = subAgentChat({ wait: gate });
+    conversation.send({ text: "go", prompt: "go", attachments: [] });
+    await waitFor(events, () => isRunEnded(events));
+    const { calls } = spawnCall(events);
+    const live = () =>
+      events.filter(
+        (e): e is Extract<ServerEvent, { t: "research_live" }> =>
+          e.t === "research_live" && e.key === calls[0]?.id,
+      );
+    // the Main Agent has answered; the sub agent is still waiting on its search, and its words arrive
+    await waitFor(events, () =>
+      live().some((e) => e.live?.text?.includes("Checking the prices")),
+    );
+    const joined = conversation
+      .snapshot()
+      .messages.find((m) => m.role === "assistant" && m.researchLive);
+    expect(
+      joined?.role === "assistant" &&
+        joined.researchLive?.[calls[0]?.id ?? ""]?.text,
+    ).toContain("Checking the prices");
+    open();
+    await waitFor(events, () => isDone(events));
+    expect(live().some((e) => e.live === null)).toBe(true);
+  });
+
+  test("a sub agent runs in the background: the chat is free while it works, its row stays running, and it gets its answer when it settles", async () => {
+    let open!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      open = resolve;
+    });
+    const { conversation, events } = subAgentChat({ wait: gate });
+    conversation.send({ text: "go", prompt: "go", attachments: [] });
+    // the Main Agent answers as soon as the sub agent has started: the run is over while the sub agent is still at its first search
+    await waitFor(events, () => steps(events).length > 0 && isRunEnded(events));
+    const { calls } = spawnCall(events);
+    expect(calls).toHaveLength(1);
+    const snap = conversation.snapshot();
+    expect(snap.busy).toBe(false);
+    const row = snap.messages
+      .flatMap((m) => (m.role === "assistant" ? (m.tools ?? []) : []))
+      .find((t) => t.id === calls[0]?.id);
+    expect(row?.status).toBe("running");
+    expect(events.some((e) => e.t === "subagent_done")).toBe(false);
+    open();
+    await waitFor(events, () => isDone(events));
+    const settled = events.find((e) => e.t === "subagent_done");
+    expect(settled).toMatchObject({
+      t: "subagent_done",
+      callId: calls[0]?.id,
+      status: "done",
+      text: "found it",
+    });
+    const after = conversation
+      .snapshot()
+      .messages.flatMap((m) => (m.role === "assistant" ? (m.tools ?? []) : []))
+      .find((t) => t.id === calls[0]?.id);
+    expect(after).toMatchObject({ status: "done", result: "found it" });
+    // the chat was idle when it settled: the Main Agent answers it by itself, as a reply of its own
+    await waitFor(
+      events,
+      () => events.filter((e) => e.t === "assistant_end").length >= 2,
+    );
+    await waitFor(events, () => isRunEnded(events));
+    const woke = events.filter((e) => e.t === "assistant_start");
+    expect(woke.length).toBeGreaterThanOrEqual(2);
+    expect(events.filter((e) => e.t === "user")).toHaveLength(1);
+  });
+
+  test("the steps are saved under the call's id when it ends, and a reloaded chat shows them on the reply that made the call", async () => {
+    const { conversation, events, agent, log } = subAgentChat();
+    conversation.send({ text: "go", prompt: "go", attachments: [] });
+    await waitFor(events, () => isDone(events));
+    const { calls } = spawnCall(events);
+    const saved = log.load("test-subagents")[calls[0]?.id ?? ""] ?? [];
+    expect(saved.map((a) => [a.kind, a.by, a.status, a.call])).toEqual([
+      ["search", "angle", "done", calls[0]?.id],
+    ]);
+    const reopened = new Conversation(
+      "test-subagents",
+      agent,
+      { recordMessage() {}, touch() {} },
+      undefined,
+      log,
+    );
+    const replies = reopened
+      .snapshot()
+      .messages.filter((m) => m.role === "assistant");
+    const withSteps = replies.find((m) => m.role === "assistant" && m.research);
+    expect(
+      withSteps?.role === "assistant" && withSteps.research?.map((a) => a.id),
+    ).toEqual(saved.map((a) => a.id));
+  });
+
+  test("two sub agents at once each keep their own steps, saved under their own calls", async () => {
+    const { conversation, events, log } = subAgentChat({
+      names: ["alpha", "beta"],
+    });
+    conversation.send({ text: "go", prompt: "go", attachments: [] });
+    await waitFor(events, () => isDone(events));
+    const { calls } = spawnCall(events);
+    expect(calls).toHaveLength(2);
+    const byCall = Object.fromEntries(
+      calls.map((c) => [
+        String((c.args as { name?: string }).name),
+        (log.load("test-subagents")[c.id] ?? []).map((a) => a.by),
+      ]),
+    );
+    expect(byCall).toEqual({ alpha: ["alpha"], beta: ["beta"] });
+  });
+
+  test("a stop in the middle is saved too: what was going is marked stopped", async () => {
+    const never = new Promise<void>(() => {});
+    const { conversation, events, log } = subAgentChat({ wait: never });
+    conversation.send({ text: "go", prompt: "go", attachments: [] });
+    await waitFor(events, () => steps(events).length > 0);
+    conversation.stop();
+    await waitFor(events, () => isDone(events));
+    const { calls } = spawnCall(events);
+    const saved = log.load("test-subagents")[calls[0]?.id ?? ""] ?? [];
+    expect(saved.map((a) => a.status)).toEqual(["stopped"]);
+  });
+
+  test("a step that arrives before its call has been announced waits for it, and then appears in order", async () => {
+    const { conversation, events } = subAgentChat({ callId: "call-known" });
+    // the sub agent was quicker than the announcement: nothing is running yet, so the hub cannot place this step
+    const early = {
+      id: "early-1",
+      kind: "search" as const,
+      by: "angle",
+      call: "call-known",
+      label: "early",
+      at: 1,
+    };
+    conversation.subAgentStep({ ...early, status: "running" });
+    conversation.subAgentStep({
+      ...early,
+      status: "done",
+      detail: "1 result",
+      ms: 5,
+    });
+    expect(steps(events)).toHaveLength(0);
+    conversation.send({ text: "go", prompt: "go", attachments: [] });
+    await waitFor(events, () => isDone(events));
+    const got = steps(events).filter((r) => r.activity.id === "early-1");
+    expect(got.map((r) => r.activity.status)).toEqual(["running", "done"]);
+    // they came after the call was announced, on the reply that made it
+    const startAt = events.findIndex((e) => e.t === "tool_start");
+    const firstEarly = events.findIndex(
+      (e) => e.t === "research" && e.activity.id === "early-1",
+    );
+    expect(firstEarly).toBeGreaterThan(startAt);
+  });
+
+  test("a step whose call never comes is dropped when the run ends, not kept for the next one", async () => {
+    const { conversation, events } = subAgentChat();
+    conversation.subAgentStep({
+      id: "stray",
+      kind: "search",
+      by: "ghost",
+      call: "call-that-never-comes",
+      label: "stray",
+      status: "running",
+      at: 1,
+    });
+    conversation.send({ text: "go", prompt: "go", attachments: [] });
+    await waitFor(events, () => isDone(events));
+    expect(steps(events).some((r) => r.activity.id === "stray")).toBe(false);
+  });
+
+  test("a second sub agent of the same name while the first works is refused with the reason, and shows no steps of its own", async () => {
+    const { conversation, events } = subAgentChat({ names: ["same", "same"] });
+    conversation.send({ text: "go", prompt: "go", attachments: [] });
+    await waitFor(events, () => isDone(events));
+    const end = events.find((e) => e.t === "tool_end");
+    const results = end?.t === "tool_end" ? end.results : [];
+    expect(
+      results.filter((r) => r.isError || /already working/.test(r.result)),
+    ).toHaveLength(1);
+    expect(
+      results.find((r) => /already working/.test(r.result))?.result,
+    ).toMatch(/different name/);
+    // only the one that ran made steps
+    expect(new Set(steps(events).map((r) => r.activity.call)).size).toBe(1);
+  });
+});
+
+describe("a chat whose file tools ask before changing anything", () => {
+  const folders: string[] = [];
+  afterEach(() => {
+    for (const f of folders.splice(0))
+      fs.rmSync(f, { recursive: true, force: true });
+  });
+  // The Main Agent asks to write hello.txt with a fixed call id; after the tool's result it answers.
+  function approvalChat() {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "subq-conv-approve-"));
+    folders.push(dir);
+    const approvals = createApprovals();
+    const tools = createFileTools(dir, { gate: approvals.gate });
+    const faux = fauxProvider(
+      [
+        (req) => {
+          const hasResult = req.body.messages.some(
+            (m: { role: string }) => m.role === "tool",
+          );
+          return hasResult
+            ? "All done."
+            : {
+                toolCalls: [
+                  {
+                    id: "call-w1",
+                    name: "write_file",
+                    arguments: { path: "hello.txt", content: "hi\n" },
+                  },
+                ],
+              };
+        },
+      ],
+      { repeatLast: true } as never,
+    );
+    const agent = new Agent({ ...faux.config, name: MAIN_AGENT_NAME, tools });
+    const conversation = new Conversation(
+      "test-approvals",
+      agent,
+      { recordMessage() {}, touch() {} },
+      undefined,
+      undefined,
+      undefined,
+      approvals,
+    );
+    const events: ServerEvent[] = [];
+    conversation.subscribe((e) => events.push(e));
+    return { conversation, events, dir, approvals };
+  }
+  const asked = (events: ServerEvent[]) =>
+    events.flatMap((e) => (e.t === "approval" ? [e.approval] : []));
+  const ended = (events: ServerEvent[]) =>
+    events.some((e) => e.t === "state" && !e.busy) &&
+    events.some((e) => e.t === "assistant_end");
+  async function until(ok: () => boolean) {
+    const deadline = Date.now() + 8000;
+    while (!ok()) {
+      if (Date.now() > deadline) throw new Error("timed out");
+      await Bun.sleep(10);
+    }
+  }
+
+  test("the question reaches the page with the tool call it is about, the file waits, and a page that joins now sees the question", async () => {
+    const { conversation, events, dir } = approvalChat();
+    conversation.send({
+      text: "write it",
+      prompt: "write it",
+      attachments: [],
+    });
+    await until(() => asked(events).length === 1);
+    const q = asked(events)[0];
+    expect(q).toMatchObject({
+      tool: "write_file",
+      kind: "edit",
+      callId: "call-w1",
+    });
+    expect(q?.title).toBe("Create hello.txt (1 line)");
+    // it is the id of the call the page is told about
+    const start = events.find((e) => e.t === "tool_start");
+    expect(start?.t === "tool_start" && start.calls.map((c) => c.id)).toEqual([
+      "call-w1",
+    ]);
+    expect(fs.existsSync(path.join(dir, "hello.txt"))).toBe(false);
+    const snap = conversation.snapshot();
+    expect(snap.approvals.map((a) => a.id)).toEqual([q?.id]);
+    expect(snap.approvalMode).toBe("manual");
+  });
+
+  test("Allow writes the file, closes the question for everyone and lets the run finish", async () => {
+    const { conversation, events, dir } = approvalChat();
+    conversation.send({
+      text: "write it",
+      prompt: "write it",
+      attachments: [],
+    });
+    await until(() => asked(events).length === 1);
+    expect(conversation.answerApproval(asked(events)[0]?.id ?? "", "yes")).toBe(
+      true,
+    );
+    await until(() => ended(events));
+    expect(fs.readFileSync(path.join(dir, "hello.txt"), "utf8")).toBe("hi\n");
+    expect(
+      events.some((e) => e.t === "approval_done" && e.decision === "yes"),
+    ).toBe(true);
+    expect(conversation.snapshot().approvals).toEqual([]);
+    expect(conversation.answerApproval(asked(events)[0]?.id ?? "", "yes")).toBe(
+      false,
+    );
+  });
+
+  test("Deny writes nothing and ends the run at once, with no further model turn", async () => {
+    const { conversation, events, dir } = approvalChat();
+    conversation.send({
+      text: "write it",
+      prompt: "write it",
+      attachments: [],
+    });
+    await until(() => asked(events).length === 1);
+    conversation.answerApproval(asked(events)[0]?.id ?? "", "no");
+    await until(() => ended(events));
+    expect(fs.existsSync(path.join(dir, "hello.txt"))).toBe(false);
+    const end = events.filter((e) => e.t === "tool_end").at(-1);
+    expect(end?.t === "tool_end" && end.results[0]?.result).toMatch(
+      /declined writing hello\.txt/,
+    );
+    expect(
+      events.some((e) => e.t === "text" && e.delta.includes("All done")),
+    ).toBe(false);
+  });
+
+  test("Stop while a question is open declines it: nothing is written and nothing is left waiting", async () => {
+    const { conversation, events, dir } = approvalChat();
+    conversation.send({
+      text: "write it",
+      prompt: "write it",
+      attachments: [],
+    });
+    await until(() => asked(events).length === 1);
+    conversation.stop();
+    await until(() => ended(events));
+    expect(fs.existsSync(path.join(dir, "hello.txt"))).toBe(false);
+    expect(conversation.snapshot().approvals).toEqual([]);
+  });
+
+  test("with edits let through, the file is written without a question, and every page is told of the mode", async () => {
+    const { conversation, events, dir } = approvalChat();
+    conversation.setApprovalMode("accept-edits");
+    expect(
+      events.some((e) => e.t === "approval_mode" && e.mode === "accept-edits"),
+    ).toBe(true);
+    expect(conversation.snapshot().approvalMode).toBe("accept-edits");
+    conversation.send({
+      text: "write it",
+      prompt: "write it",
+      attachments: [],
+    });
+    await until(() => ended(events));
+    expect(asked(events)).toHaveLength(0);
+    expect(fs.readFileSync(path.join(dir, "hello.txt"), "utf8")).toBe("hi\n");
+  });
+
+  test("a chat without a project has no questions and says so in its snapshot", () => {
+    const plain = new Conversation(
+      "test-no-approvals",
+      new Agent({ ...fauxProvider(["hi"]).config }),
+      { recordMessage() {}, touch() {} },
+    );
+    expect(plain.snapshot().approvals).toEqual([]);
+    expect(plain.answerApproval("ap-x", "yes")).toBe(false);
   });
 });

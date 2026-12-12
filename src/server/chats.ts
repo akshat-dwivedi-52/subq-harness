@@ -18,6 +18,8 @@ interface ChatRecord {
   pinnedAt: number | null;
   createdAt: number;
   updatedAt: number;
+  /** The project this chat was started in (see lib/projects.ts); absent for a chat outside any project. Fixed for the chat's life. */
+  projectId?: string;
 }
 
 interface Index {
@@ -34,7 +36,15 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
 // One entry as read from disk, or undefined when it is not usable (a hand edit, a future version): it is rebuilt from the session instead.
 function readRecord(value: unknown): ChatRecord | undefined {
   if (!isRecord(value)) return undefined;
-  const { title, titleSource, pinned, pinnedAt, createdAt, updatedAt } = value;
+  const {
+    title,
+    titleSource,
+    pinned,
+    pinnedAt,
+    createdAt,
+    updatedAt,
+    projectId,
+  } = value;
   if (typeof title !== "string" || title.length === 0) return undefined;
   if (typeof createdAt !== "number" || typeof updatedAt !== "number")
     return undefined;
@@ -45,6 +55,7 @@ function readRecord(value: unknown): ChatRecord | undefined {
     pinnedAt: pinned === true && typeof pinnedAt === "number" ? pinnedAt : null,
     createdAt,
     updatedAt,
+    ...(typeof projectId === "string" ? { projectId } : {}),
   };
 }
 
@@ -148,6 +159,7 @@ export function createChatStore(home: string) {
       id: string,
       text: string,
       attachments: readonly AttachmentInfo[] = [],
+      projectId?: string,
     ): void {
       const index = read();
       const now = Date.now();
@@ -161,8 +173,15 @@ export function createChatStore(home: string) {
           pinnedAt: null,
           createdAt: now,
           updatedAt: now,
+          ...(projectId ? { projectId } : {}),
         };
       write(index);
+    },
+
+    /** The project a chat belongs to: its id; null for a saved chat outside any project; undefined when the chat is not saved yet (it may still be given one). */
+    projectOf(id: string): string | null | undefined {
+      const record = read().chats[id];
+      return record ? (record.projectId ?? null) : undefined;
     },
 
     /** Marks an existing chat active (a reply just ended). A chat that is not listed (deleted meanwhile) stays gone. */
@@ -264,6 +283,7 @@ export function createChatStore(home: string) {
           title: record.title,
           pinned: record.pinned,
           pinnedAt: record.pinnedAt,
+          projectId: record.projectId ?? null,
           createdAt: record.createdAt,
           // The folder's own timestamp wins when it is newer: a reply finished by a process that never told the index (a crash, an older build) still sorts right.
           updatedAt: Math.max(record.updatedAt, activity(id)),

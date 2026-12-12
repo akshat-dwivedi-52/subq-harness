@@ -11,6 +11,7 @@ import {
   type ToolCallRecord,
   type ToolResultRecord,
 } from "agent-accelerator";
+import type { ApprovalMode, Decision } from "@/lib/approvals";
 import { SUBQ_CONTEXT_WINDOW } from "@/lib/model";
 import type {
   AssistantStatus,
@@ -30,7 +31,14 @@ import type {
 import { ReasoningFilter } from "@/lib/reasoning";
 import { RESEARCH_ON_CONTEXT, RESEARCH_TOOL } from "@/lib/research";
 import { liveFromDelta } from "@/lib/research-live";
+import {
+  agentNameOfId,
+  launchedWorker,
+  SUBAGENTS_TOOL,
+  type SubAgentTracker,
+} from "@/lib/subagents";
 import { clipArgs, resultText } from "@/lib/tools";
+import type { Approvals } from "./approvals";
 import { chats } from "./chats";
 import { historyToChat } from "./history";
 import {
@@ -39,6 +47,7 @@ import {
   type SavedResearch,
 } from "./research-log";
 import { apiKey, RUN_LIMITS } from "./subq";
+import { messageTimes } from "./timings";
 
 type Listener = (event: ServerEvent) => void;
 
@@ -63,8 +72,8 @@ function describe(err: unknown): string {
 }
 
 interface Run {
-  /** The user message that started the run. */
-  message: UserMessage;
+  /** The user message that started the run. A wake-up has none. */
+  message?: UserMessage;
   /** `now`: its bubble is already on screen. `onStart`: a follow-up that shows up when its turn comes. */
   deliver: "now" | "onStart";
 }
@@ -90,6 +99,8 @@ interface LiveReply {
   research: ResearchActivity[];
   /** What its agents are saying right now (a helper by its start row's id, the Research Agent by the research call's id). */
   researchLive: Record<string, ResearchLive>;
+  /** When this turn began (its model request went out); the time the reply shows is measured from here. */
+  startedAt: number;
 }
 /** How often the latest live text of a research's agents is sent on. */
 const LIVE_MS = 120;
@@ -101,6 +112,7 @@ const newLiveReply = (): LiveReply => ({
   tools: [],
   research: [],
   researchLive: {},
+  startedAt: Date.now(),
 });
 
 export class Conversation {
@@ -127,16 +139,35 @@ export class Conversation {
       "recordMessage" | "touch"
     > = chats,
     // Present when this chat can do deep research (the Main Agent was given the Research Agent): `reset` starts the helper numbering over when a research begins.
-    private readonly research?: { reset(): void },
+    private readonly research?: {
+      reset(): void;
+      stop?(): void;
+      enable?(on: boolean): void;
+    },
     // Where what a research did is kept, so a reloaded chat can still show it (tests pass their own).
     private readonly log: Pick<ResearchLog, "load" | "save"> = researchLog,
+    // The project this chat belongs to (its file tools were given to the agent): recorded with the chat the first time something is said in it.
+    private readonly projectId?: string,
+    // What the file tools of that project ask through before they change anything: its questions go to the page from here.
+    private readonly approvals?: Approvals,
+    // The Main Agent's sub agents report to this tracker; a background sub agent that settles is released through it.
+    private readonly subagents?: SubAgentTracker,
   ) {
     this.id = id;
     this.agent = agent;
+    // A wake-up: background sub agents settled while nobody was talking, and the Main Agent answers them by itself. It is a reply of its own, with no question above it.
+    this.agent.onWake((stream) => {
+      void this.follow(stream, { deliver: "now" });
+    });
+    approvals?.listen({
+      onAsk: (approval) => this.emit({ t: "approval", approval }),
+      onDone: (id, decision) => this.emit({ t: "approval_done", id, decision }),
+    });
   }
 
+  // Busy for the sweep and the sidebar: a sub agent still working in the background counts (closing the chat would cancel it).
   get busy(): boolean {
-    return this.agent.isBusy;
+    return this.agent.isBusy || [...this.parked.values()].some((p) => !p.done);
   }
 
   get watchers(): number {
@@ -160,7 +191,35 @@ export class Conversation {
     const messages = historyToChat(this.agent.context.messages, {
       running: this.agent.isBusy,
       research: this.savedResearch(),
+      times: messageTimes(this.agent.context.messages, this.agent.runMarks),
     });
+    // A background sub agent's (or research's) call: still at work, or answered since (the saved history has its launch, not its answer).
+    for (const message of messages)
+      if (message.role === "assistant" && message.tools) {
+        const working = message.tools.find(
+          (call) => this.parked.get(call.id)?.done === false,
+        );
+        const parked = working ? this.parked.get(working.id) : undefined;
+        if (parked) {
+          // What it has done so far, for a page that opens in the middle.
+          if (parked.reply.research.length > 0)
+            message.research = parked.reply.research;
+          if (Object.keys(parked.reply.researchLive).length > 0)
+            message.researchLive = parked.reply.researchLive;
+        }
+        message.tools = message.tools.map((call) => {
+          if (this.parked.get(call.id)?.done === false) {
+            // Its launch line is not an answer: nothing to show until it settles.
+            const { result: _launch, ...rest } = call;
+            return { ...rest, status: "running" };
+          }
+          const settled = this.settledCalls.get(call.id);
+          return settled &&
+            (call.name === SUBAGENTS_TOOL || call.name === RESEARCH_TOOL)
+            ? { ...call, status: settled.status, result: settled.text }
+            : call;
+        });
+      }
     // A reply that is still being written is not in the saved history yet; finished turns of the same run are (each turn is its own message).
     // The one exception: the SDK records a turn that asked for tools before the tools finish, so while they run that turn is both in the history and live. The live one wins.
     for (const reply of this.live.values()) {
@@ -212,6 +271,8 @@ export class Conversation {
       context: this.context(),
       configured: Boolean(apiKey()),
       researchReady: this.research !== undefined,
+      approvals: this.approvals?.pending() ?? [],
+      approvalMode: this.approvals?.gate.mode ?? "manual",
     };
   }
 
@@ -263,6 +324,28 @@ export class Conversation {
 
   // ----------------------------------------------------------------- sending
 
+  // The Main Agent knows of deep research only while it is wanted (its tool is not in the list the model is given otherwise): the switch on a message offers it. It is taken away
+  // again by the next message sent without the switch, unless the agent is busy (that run keeps the tools it started with) or a research is still working (it may be steered).
+  private offerResearch(wanted: boolean): void {
+    if (!this.research?.enable) return;
+    if (wanted) this.research.enable(true);
+    else if (!this.agent.isBusy && !this.researchWorking())
+      this.research.enable(false);
+  }
+
+  // A research started in the background has not settled yet.
+  private researchWorking(): boolean {
+    for (const [callId, parked] of this.parked)
+      if (
+        !parked.done &&
+        parked.reply.tools.some(
+          (t) => t.id === callId && t.name === RESEARCH_TOOL,
+        )
+      )
+        return true;
+    return false;
+  }
+
   /**
    * Accepts a message. Idle: starts a reply. Busy: `steer` (default) joins the reply being written at its next step, `queue` runs after it, `interrupt` stops it and runs this next.
    * Returns at once; the reply arrives as events. In: the typed text, the prompt built from it and the files, out: what was done with it.
@@ -272,13 +355,19 @@ export class Conversation {
     this.noteInIndex(() =>
       input.retry
         ? this.index.touch(this.id)
-        : this.index.recordMessage(this.id, input.text, input.attachments),
+        : this.index.recordMessage(
+            this.id,
+            input.text,
+            input.attachments,
+            this.projectId,
+          ),
     );
     const mode: SendMode = this.agent.isBusy
       ? input.mode && input.mode !== "ask"
         ? input.mode
         : "steer"
       : "ask";
+    this.offerResearch(Boolean(input.research));
     const message: UserMessage = {
       role: "user",
       id: nid("u"),
@@ -336,7 +425,31 @@ export class Conversation {
 
   /** Stops the reply being written (the text so far stays). Messages already waiting in the queue still run. */
   stop(): void {
+    // A question nobody will answer now must not keep a tool waiting.
+    this.approvals?.declineAll();
     if (this.agent.isBusy) this.agent.interrupt();
+    // Stop means stop: the sub agents still working in the background are cancelled too (each settles as stopped).
+    for (const parked of this.parked.values())
+      if (!parked.done) parked.stopping = true;
+    for (const worker of this.agent.workers.list())
+      if (worker.busy)
+        this.agent.workers
+          .cancel(worker.id, "Stopped by the person")
+          .catch(() => {});
+    // A research's helpers run under its Research Agent, not under this agent: they are cancelled through it.
+    this.research?.stop?.();
+  }
+
+  /** The person answered a question; false when it is not open any more (answered elsewhere, or the run ended). */
+  answerApproval(id: string, decision: Decision): boolean {
+    return this.approvals?.answer(id, decision) ?? false;
+  }
+
+  /** Lets edits go ahead without asking (`accept-edits`), or asks for every change again (`manual`). Deleting always asks. Tells every page. */
+  setApprovalMode(mode: ApprovalMode): void {
+    if (!this.approvals) return;
+    this.approvals.gate.mode = mode;
+    this.emit({ t: "approval_mode", mode });
   }
 
   private addPending(message: PendingMessage): void {
@@ -383,22 +496,20 @@ export class Conversation {
   ): Promise<void> {
     let id: string | null = null;
     // Starts when the reply does, not when the message was sent: a queued message waits behind the run in front of it.
-    let startedAt = Date.now();
     const reply = (): string => {
       if (id === null) {
-        startedAt = Date.now();
         id = this.beginReply(run);
+        const first = this.live.get(id);
+        if (first) first.startedAt = begun;
       }
       return id;
     };
+    const begun = Date.now();
     try {
       for await (const event of stream) {
         const moved = this.onStream(event, reply());
-        if (moved) {
-          // A steer was taken: the text that follows is a new message, timed from here.
-          id = moved;
-          startedAt = Date.now();
-        }
+        // The text that follows a tool turn or a taken steer is a new message, timed from its own start (`newLiveReply`).
+        if (moved) id = moved;
       }
       const res = await stream.result();
       const reason = res.finishReason;
@@ -406,21 +517,13 @@ export class Conversation {
         status: "done",
         // `stop` is the normal end; anything else (length, max_turns, content_filter...) is worth a note under the reply.
         ...(reason && reason !== "stop" ? { finishReason: reason } : {}),
-        durationMs: Date.now() - startedAt,
       });
     } catch (err) {
-      if (isAbortError(err))
-        this.endReply(reply(), {
-          status: "stopped",
-          durationMs: Date.now() - startedAt,
-        });
-      else
-        this.endReply(reply(), {
-          status: "error",
-          error: describe(err),
-          durationMs: Date.now() - startedAt,
-        });
+      if (isAbortError(err)) this.endReply(reply(), { status: "stopped" });
+      else this.endReply(reply(), { status: "error", error: describe(err) });
     } finally {
+      // A step whose call never came (the run was stopped first) has nowhere to go.
+      this.earlySteps.length = 0;
       // The last model call of a run has no tool step after it, so its tokens reach the totals only now.
       this.pushMetrics();
       this.noteInIndex(() => this.index.touch(this.id));
@@ -473,7 +576,15 @@ export class Conversation {
       const call = reply.tools.find(
         (t) => t.name === RESEARCH_TOOL && t.status === "running",
       );
-      if (call) return [id, reply, call];
+      // A research started in the background: its call has ended, its row has not (`parked`).
+      if (call && !this.parked.has(call.id)) return [id, reply, call];
+    }
+    for (const [callId, parked] of this.parked) {
+      if (parked.done) continue;
+      const call = parked.reply.tools.find(
+        (t) => t.id === callId && t.name === RESEARCH_TOOL,
+      );
+      if (call) return [parked.replyId, parked.reply, call];
     }
     return undefined;
   }
@@ -483,6 +594,9 @@ export class Conversation {
     const found = this.runningResearch();
     if (!found) return;
     const [id, reply, call] = found;
+    // What the stop cut off is stopped, whenever its failure arrives.
+    if (this.parked.get(call.id)?.stopping && activity.status === "error")
+      activity = { ...activity, status: "stopped" };
     const at = reply.research.findIndex((a) => a.id === activity.id);
     if (at >= 0) reply.research[at] = activity;
     else reply.research.push(activity);
@@ -504,6 +618,155 @@ export class Conversation {
     }
   }
 
+  /**
+   * A sub agent of the Main Agent (not of a research) started or finished a step: it is shown inside the row of the `subagents` call that was sending it to work (`activity.call`), which
+   * is running now. A step whose call is not running (a very early one that beat the call's own announcement, or a late one after a stop) is dropped.
+   */
+  subAgentStep(activity: ResearchActivity): void {
+    if (!activity.call) return;
+    // A step can beat the announcement of its own call (the sub agent's first search is made while the hub is still being told the call started): it waits for it.
+    if (!this.routeStep(activity) && this.earlySteps.length < 200)
+      this.earlySteps.push(activity);
+  }
+
+  // Steps that arrived before the call that owns them was announced, in the order they came.
+  private earlySteps: ResearchActivity[] = [];
+
+  // Background sub agents (SDK 1.5.0): the `subagents` call that started one has ended, but its row is still at work. Kept here, with the reply that made the call, until the sub agent settles.
+  // (Kept after it settles, for the steps the stop still sends: see routeStep.)
+  private parked = new Map<
+    string,
+    {
+      replyId: string;
+      reply: LiveReply;
+      name: string;
+      done: boolean;
+      /** The person pressed Stop: what this sub agent does now is stopped, not failed. */
+      stopping: boolean;
+    }
+  >();
+  // What each settled background sub agent answered, by its call: a page that joins later reads it from here (the saved history still has the launch's answer).
+  private settledCalls = new Map<
+    string,
+    { status: "done" | "error" | "stopped"; text: string }
+  >();
+
+  // Waits, in the background, for the sub agent that a call started, and reports it when it settles. Nothing here blocks the conversation.
+  private watchWorker(
+    callId: string,
+    workerId: string,
+    replyId: string,
+    reply: LiveReply,
+  ): void {
+    this.parked.set(callId, {
+      replyId,
+      reply,
+      name: agentNameOfId(workerId),
+      done: false,
+      stopping: false,
+    });
+    this.agent.workers.wait(workerId).then(
+      (done) => this.settleWorker(callId, done.error, done.text),
+      (err) => this.settleWorker(callId, describe(err)),
+    );
+  }
+
+  // A background sub agent has settled: its row gets its answer, its steps are saved, and its name is free again.
+  private settleWorker(
+    callId: string,
+    error: string | undefined,
+    text = "",
+  ): void {
+    const parked = this.parked.get(callId);
+    if (!parked || parked.done) return;
+    parked.done = true;
+    this.subagents?.settled(callId, parked.name);
+    const status: "done" | "error" | "stopped" = parked.stopping
+      ? "stopped"
+      : error
+        ? "error"
+        : "done";
+    const answer = error ?? text;
+    // A stop ends what the sub agent was doing: its unfinished steps are stopped, not failed (the search it was in was cut off).
+    const isResearch =
+      parked.reply.tools.find((t) => t.id === callId)?.name === RESEARCH_TOOL;
+    // A research's rows have no call id (the call's rows are the ones without one); a sub agent's carry it.
+    const ownRow = (row: ResearchActivity) =>
+      isResearch ? !row.call : row.call === callId;
+    if (status !== "done")
+      for (const row of parked.reply.research)
+        if (ownRow(row) && row.status === "running") {
+          const next = { ...row, status: "stopped" as const };
+          parked.reply.research[parked.reply.research.indexOf(row)] = next;
+          this.emit({ t: "research", id: parked.replyId, activity: next });
+        }
+    // Nothing is being said any more by this call's agents: what they said as they went is replaced by the answer.
+    const ownKeys = isResearch
+      ? Object.keys(parked.reply.researchLive)
+      : [callId].filter((key) => parked.reply.researchLive[key]);
+    for (const key of ownKeys) {
+      delete parked.reply.researchLive[key];
+      this.emit({ t: "research_live", id: parked.replyId, key, live: null });
+    }
+    this.persistResearch(parked.reply);
+    this.settledCalls.set(callId, { status, text: answer });
+    this.emit({
+      t: "subagent_done",
+      callId,
+      replyId: parked.replyId,
+      status,
+      text: answer,
+    });
+    setTimeout(() => this.pushState(), 0);
+  }
+
+  // Puts a step in the live reply whose `subagents` call it belongs to; false when no such call is running (yet).
+  private routeStep(activity: ResearchActivity): boolean {
+    // A background sub agent whose call has ended: its steps go to the reply that made the call.
+    const parked = this.parked.get(activity.call ?? "");
+    if (parked) {
+      // What the stop cut off is stopped, whenever its failure arrives.
+      if (parked.stopping && activity.status === "error")
+        activity = { ...activity, status: "stopped" };
+      const at = parked.reply.research.findIndex((a) => a.id === activity.id);
+      if (at >= 0) parked.reply.research[at] = activity;
+      else parked.reply.research.push(activity);
+      this.emit({ t: "research", id: parked.replyId, activity });
+      return true;
+    }
+    for (const [id, reply] of this.live) {
+      if (
+        !reply.tools.some(
+          (t) => t.id === activity.call && t.status === "running",
+        )
+      )
+        continue;
+      const at = reply.research.findIndex((a) => a.id === activity.id);
+      if (at >= 0) reply.research[at] = activity;
+      else reply.research.push(activity);
+      this.emit({ t: "research", id, activity });
+      return true;
+    }
+    return false;
+  }
+
+  // The live reply with this `subagents` call still running, and the reply's id: where the words of that call's sub agent go.
+  private runningSubAgentCall(callId: string): [string, LiveReply] | undefined {
+    const parked = this.parked.get(callId);
+    if (parked) return [parked.replyId, parked.reply];
+    for (const [id, reply] of this.live)
+      if (
+        reply.tools.some(
+          (t) =>
+            t.id === callId &&
+            t.name === SUBAGENTS_TOOL &&
+            t.status === "running",
+        )
+      )
+        return [id, reply];
+    return undefined;
+  }
+
   // What running agents of a research are saying changes many times a second: the newest of each is sent at most this often.
   private pendingLive = new Set<string>();
   private liveTimer: ReturnType<typeof setTimeout> | undefined;
@@ -513,6 +776,15 @@ export class Conversation {
    * sent on at a gentle pace. Anything else (a follow-up to a helper, a research that has ended) is ignored.
    */
   researchLive(key: string, live: ResearchLive): void {
+    // The words of one of the Main Agent's own sub agents, by the id of the call that is sending it to work.
+    const sub = this.runningSubAgentCall(key);
+    if (sub) {
+      sub[1].researchLive[key] = live;
+      this.pendingLive.add(key);
+      this.liveTimer ??= setTimeout(() => this.flushLive(), LIVE_MS);
+      this.liveTimer.unref?.();
+      return;
+    }
     const found = this.runningResearch();
     if (!found) return;
     const [, reply, call] = found;
@@ -531,7 +803,10 @@ export class Conversation {
     this.liveTimer = undefined;
     const keys = [...this.pendingLive];
     this.pendingLive.clear();
-    for (const [id, reply] of this.live)
+    const replies = new Map<string, LiveReply>(this.live);
+    for (const parked of this.parked.values())
+      if (!parked.done) replies.set(parked.replyId, parked.reply);
+    for (const [id, reply] of replies)
       for (const key of keys) {
         const live = reply.researchLive[key];
         if (live) this.emit({ t: "research_live", id, key, live });
@@ -564,12 +839,30 @@ export class Conversation {
         args,
       })),
     });
+    // Steps of these calls' sub agents that were made before the calls were announced are shown now, right after the announcement, in the order they were made.
+    if (this.earlySteps.length > 0) {
+      const waiting = this.earlySteps.splice(0);
+      for (const step of waiting)
+        if (!this.routeStep(step)) this.earlySteps.push(step);
+    }
   }
 
   // The tools finished: each call gets its result (or its error), and the page is told.
-  private finishTools(id: string, results: ToolResultRecord[]): void {
+  private finishTools(id: string, answers: ToolResultRecord[]): void {
     const reply = this.live.get(id);
-    if (!reply || results.length === 0) return;
+    if (!reply || answers.length === 0) return;
+    // A sub agent started in the background is still at work: its row stays running until it settles (`watchWorker`), so its answer is not a result yet.
+    const results = answers.filter((r) => {
+      const call = reply.tools.find((t) => t.id === r.id);
+      const worker =
+        call?.name === SUBAGENTS_TOOL || call?.name === RESEARCH_TOOL
+          ? launchedWorker(r.result)
+          : undefined;
+      if (worker === undefined) return true;
+      this.watchWorker(r.id, worker, id, reply);
+      return false;
+    });
+    if (results.length === 0) return;
     const out: ToolResultInfo[] = results.map((r) => ({
       id: r.id,
       result: resultText(r.result),
@@ -593,11 +886,22 @@ export class Conversation {
         this.emit({ t: "research_live", id, key, live: null });
       reply.researchLive = {};
     }
-    // A research that has ended is saved now, with every helper and every step, so it can be read again later.
+    // A sub agent that has answered has said all it will: what it said as it went is replaced by its reply.
+    for (const r of out) {
+      if (
+        reply.tools.find((t) => t.id === r.id)?.name === SUBAGENTS_TOOL &&
+        reply.researchLive[r.id]
+      ) {
+        delete reply.researchLive[r.id];
+        this.emit({ t: "research_live", id, key: r.id, live: null });
+      }
+    }
+    // A research or a sub agent that has ended is saved now, with every step, so it can be read again later.
     if (
-      out.some(
-        (r) => reply.tools.find((t) => t.id === r.id)?.name === RESEARCH_TOOL,
-      )
+      out.some((r) => {
+        const name = reply.tools.find((t) => t.id === r.id)?.name;
+        return name === RESEARCH_TOOL || name === SUBAGENTS_TOOL;
+      })
     )
       this.persistResearch(reply);
     this.emit({ t: "tool_end", id, results: out });
@@ -610,12 +914,21 @@ export class Conversation {
     return this.saved;
   }
 
-  // Keeps the steps of the research this reply made (running ones are kept as stopped), under the id of its call.
+  // Keeps the steps this reply's calls made (running ones are kept as stopped), each under the id of its call: a research's, and each sub agent's of the Main Agent.
   private persistResearch(reply: LiveReply): void {
-    const call = reply.tools.find((t) => t.name === RESEARCH_TOOL);
-    if (!call || reply.research.length === 0) return;
-    this.log.save(this.id, call.id, reply.research);
-    this.saved = undefined;
+    let saved = false;
+    for (const call of reply.tools) {
+      const rows =
+        call.name === RESEARCH_TOOL
+          ? reply.research.filter((a) => !a.call)
+          : call.name === SUBAGENTS_TOOL
+            ? reply.research.filter((a) => a.call === call.id)
+            : [];
+      if (rows.length === 0) continue;
+      this.log.save(this.id, call.id, rows);
+      saved = true;
+    }
+    if (saved) this.saved = undefined;
   }
 
   // Ends this reply and starts the next one in the same run; in: the reply that just finished its turn, out: the id of the new one.
@@ -648,7 +961,7 @@ export class Conversation {
   }
 
   private beginReply(run: Run): string {
-    if (run.deliver === "onStart") {
+    if (run.deliver === "onStart" && run.message) {
       this.removePending(run.message.id);
       this.emit({ t: "user", message: run.message });
     }
@@ -693,7 +1006,15 @@ export class Conversation {
     // A research that was stopped or failed never reaches its tool's end: what it did so far is kept here.
     if (live && end.status !== "done") this.persistResearch(live);
     this.live.delete(id);
-    this.emit({ t: "assistant_end", id, ...end });
+    // Every turn says how long it took (the footer of a reply that has words), measured from its own start.
+    const durationMs =
+      end.durationMs ?? (live ? Date.now() - live.startedAt : undefined);
+    this.emit({
+      t: "assistant_end",
+      id,
+      ...end,
+      ...(durationMs === undefined ? {} : { durationMs }),
+    });
   }
 
   // ---------------------------------------------------------------- lifetime
@@ -705,6 +1026,8 @@ export class Conversation {
   }
 
   close(): void {
+    this.approvals?.declineAll();
+    this.parked.clear();
     if (this.liveTimer) clearTimeout(this.liveTimer);
     this.liveTimer = undefined;
     this.closed = true;

@@ -79,9 +79,10 @@
       display: flex;
       font-size: 28px;
       line-height: 36px;
-      font-weight: 600;
+      font-weight: 400;
       align-items: center;
-      letter-spacing: -0.5px;
+      letter-spacing: -0.3px;
+      font-family: var(--font-display);
     }
 
     p {
@@ -94,6 +95,7 @@
 
   /* How many actions there are, beside the title */
   .count {
+    font-family: var(--font-geist-sans);
     font-size: 12px;
     line-height: 20px;
     padding: 0 8px;
@@ -735,11 +737,12 @@
 
     h1 {
       margin: 0;
-      font-size: 24px;
-      line-height: 32px;
-      font-weight: 600;
+      font-size: 26px;
+      line-height: 34px;
+      font-weight: 400;
       letter-spacing: -0.2px;
       overflow-wrap: anywhere;
+      font-family: var(--font-display);
     }
 
     p {
@@ -1640,8 +1643,9 @@
       margin: 0;
       font-size: 24px;
       line-height: 32px;
-      font-weight: 600;
-      letter-spacing: -0.4px;
+      font-weight: 400;
+      letter-spacing: -0.2px;
+      font-family: var(--font-display);
     }
 
     > p {

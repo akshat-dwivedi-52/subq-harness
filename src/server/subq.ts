@@ -16,6 +16,7 @@ import {
   SUBQ_MODEL,
   SUBQ_PRICE,
 } from "@/lib/model";
+import { MAIN_AGENT_NAME } from "@/lib/subagents";
 import { sdkPrompts } from "./sdk-prompts";
 
 /**
@@ -111,26 +112,26 @@ export function ensureSubq(): void {
 export function createAgent(
   sessionId: string,
   tools: Record<string, ToolDefinition> = {},
-  // Agents this one may hand work to, each as a tool of its own (the Research Agent, from research.ts).
-  subagents: AgentConfig["subagents"] = [],
+  // Sub-agents it may start itself (its own helpers, from helpers.ts): the settings that switch them on, with their limits, hook and manual.
+  helpers: Pick<AgentConfig, "dynamicSubagents" | "hooks" | "prompts"> = {},
 ): Agent {
   ensureSubq();
   const key = apiKey();
   return new Agent({
-    name: "subq",
+    name: MAIN_AGENT_NAME,
     model: SUBQ_MODEL,
     ...(key ? { apiKey: key } : {}),
     instructions: INSTRUCTIONS,
     // The SDK's own prompts, read from its files: inside Next's bundle its built-in copies are wrong (see sdk-prompts.ts).
     prompts: sdkPrompts(),
     tools,
-    ...(subagents.length > 0 ? { subagents } : {}),
     sessionId,
     persist: {},
     maxTurns: RUN_LIMITS.maxTurns,
     limits: { deadlineMs: RUN_LIMITS.deadlineMs },
     budget: { maxCostUsd: RUN_LIMITS.maxCostUsd },
     // `thinking` is left out: for an OpenAI-compatible service the SDK would drop it with a warning on every call.
+    ...helpers,
   });
 }
 

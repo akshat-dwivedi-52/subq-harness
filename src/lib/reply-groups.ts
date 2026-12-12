@@ -7,6 +7,7 @@ import type {
   ToolCallInfo,
 } from "./protocol";
 import { RESEARCH_TOOL } from "./research";
+import { SUBAGENTS_TOOL } from "./subagents";
 
 /** One reply as it is drawn. A head owns a block of tools and the tools of the `more` replies after it; a `joined` reply has had its tools drawn by its head and shows only what is left (a note). */
 export interface ReplyGroup {
@@ -17,7 +18,7 @@ export interface ReplyGroup {
   joined: boolean;
 }
 
-/** One row of a tool block: the call, and what the Research Agent did under it and is saying now (only a research call has those). */
+/** One row of a tool block: the call, and what its agents did under it and are saying now (only a research call and a sub agent's call have those). */
 export interface ToolItem {
   call: ToolCallInfo;
   research?: readonly ResearchActivity[];
@@ -65,10 +66,15 @@ export function toolItems(
   return [reply, ...more].flatMap((r) =>
     (r.tools ?? []).map((call) => ({
       call,
+      // A research gets the rows that belong to it; a sub agent's call gets the steps tied to ITS id (a reply can hold both, or several sub agents side by side).
       ...(call.name === RESEARCH_TOOL && r.research
-        ? { research: r.research }
+        ? { research: r.research.filter((a) => !a.call) }
         : {}),
-      ...(call.name === RESEARCH_TOOL && r.researchLive
+      ...(call.name === SUBAGENTS_TOOL && r.research
+        ? { research: r.research.filter((a) => a.call === call.id) }
+        : {}),
+      ...((call.name === RESEARCH_TOOL || call.name === SUBAGENTS_TOOL) &&
+      r.researchLive
         ? { live: r.researchLive }
         : {}),
     })),

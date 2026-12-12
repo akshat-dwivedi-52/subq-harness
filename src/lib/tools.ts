@@ -58,7 +58,13 @@ export function statusWord(status: ToolCallInfo["status"]): string | undefined {
 }
 
 /** Which icon a tool row wears. */
-export type ToolIcon = "tool" | "globe" | "clock" | "research";
+export type ToolIcon =
+  | "tool"
+  | "globe"
+  | "clock"
+  | "research"
+  | "file"
+  | "terminal";
 
 /** What the chat says about one call: a fixed name, the call in one line, and a state that the row draws on its own (running, failed, stopped). */
 export interface ToolSummary {
@@ -171,8 +177,23 @@ const LABELS: Record<string, { name: string; icon: ToolIcon }> = {
   scheduled_actions: { name: "Schedule", icon: "clock" },
   web_search: { name: "Web search", icon: "globe" },
   web_fetch: { name: "Fetch page", icon: "globe" },
-  subagents: { name: "Helper", icon: "tool" },
+  subagents: { name: "Sub Agent", icon: "tool" },
 };
+
+// What each file tool is called in a row.
+export const FILE_LABELS: Record<string, string> = {
+  list_files: "List files",
+  read_file: "Read file",
+  write_file: "Write file",
+  edit_file: "Edit file",
+  search_files: "Search files",
+  move_path: "Move",
+  delete_path: "Delete",
+};
+
+/** What a tool that asks is called on its button ("Always allow “Write file”"). */
+export const approvalLabel = (tool: string): string =>
+  FILE_LABELS[tool] ?? (tool === "bash" ? "Run command" : tool);
 
 /** A call as a row of the tool block: its name, its icon, and the call in one line. The row's state (running, failed, stopped) and time are drawn from the call itself. */
 export function describeTool(call: ToolCallInfo): ToolSummary {
@@ -225,6 +246,53 @@ export function describeTool(call: ToolCallInfo): ToolSummary {
         .join(" · "),
       ...(!failed && id && command !== "delete" ? { actionId: id } : {}),
     };
+  }
+
+  // The Main Agent's own sub agents: what it started, asked, or closed, by the name it gave (the SDK adds a random tail to the id it returns: "pricing-1a2b3c4d").
+  if (call.name === "subagents") {
+    const command = str(call.args.command) ?? "";
+    const named = (v: unknown): string => {
+      const who = str(v)?.replace(/-[0-9a-f]{8}$/i, "");
+      return who ? `“${who}”` : "";
+    };
+    const task = str(call.args.task);
+    const line = (verb: string, who: string): string =>
+      [[verb, who].filter(Boolean).join(" "), task ? oneLine(task, 140) : ""]
+        .filter(Boolean)
+        .join(" · ");
+    const query =
+      command === "spawn"
+        ? line("Start", named(call.args.name))
+        : command === "message"
+          ? line("Ask", named(call.args.id))
+          : command === "close"
+            ? line("Close", named(call.args.id))
+            : command === "list"
+              ? "List sub agents"
+              : summarizeArgs(call.args);
+    return { name: "Sub Agent", icon: "tool", query };
+  }
+
+  // The bash tool: the command itself, on one line.
+  if (call.name === "bash")
+    return {
+      name: "Run command",
+      icon: "terminal",
+      query: oneLine(str(call.args.command) ?? "", 160),
+    };
+
+  // The file tools of a project: what was touched, in the project's own paths.
+  const fileName = FILE_LABELS[call.name];
+  if (fileName) {
+    const a = call.args;
+    const where = str(a.path);
+    const query =
+      call.name === "move_path"
+        ? `${str(a.from) ?? ""} → ${str(a.to) ?? ""}`
+        : call.name === "search_files"
+          ? `“${str(a.pattern) ?? ""}”${where ? ` in ${where}` : ""}${str(a.glob) ? ` (${str(a.glob)})` : ""}`
+          : (where ?? (call.name === "list_files" ? "the project folder" : ""));
+    return { name: fileName, icon: "file", query: oneLine(query, 160) };
   }
 
   const known = LABELS[call.name];

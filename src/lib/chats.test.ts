@@ -7,6 +7,7 @@ const chat = (id: string, over: Partial<ChatSummary> = {}): ChatSummary => ({
   title: id,
   pinned: false,
   pinnedAt: null,
+  projectId: null,
   createdAt: 0,
   updatedAt: 0,
   busy: false,

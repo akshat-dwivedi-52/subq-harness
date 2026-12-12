@@ -5,7 +5,7 @@
     "": {
       "name": "subq-harness",
       "dependencies": {
-        "agent-accelerator": "^1.0.0",
+        "agent-accelerator": "1.5.0",
         "katex": "^0.19.1",
         "lucide-react": "^1.89.0",
         "next": "16.5.1",
@@ -226,7 +226,7 @@
 
     "@ungap/structured-clone": ["@ungap/structured-clone@1.4.0", "", {}, "sha512-1mEZtMKPM09vDmQt5y7YvmN2+DFTP7Tg0EWXdic8/C6VRnpb33e4ghisCIE3WZjsE2N8mf+QV1Zqh7ZFYLWInQ=="],
 
-    "agent-accelerator": ["agent-accelerator@1.0.0", "", { "peerDependencies": { "zod": "^4.4.3" } }, "sha512-GEx+1dtEW8eV9GHujEisiM9JbEFCupBrX9iUghi9JHl5zu4lXLeso445IPdmGXzumx3uKOqyXUgV4CFa5M4tAw=="],
+    "agent-accelerator": ["agent-accelerator@1.5.0", "", { "peerDependencies": { "zod": "^4.4.3" } }, "sha512-lgHH3MizZE3VW+junfmTrdLEnvdxdaNrbH0TaCPhtIqn1Pi4hl8efYyVb3FbKkNnHf+k9Xg0/I3XDor6wEJZnQ=="],
 
     "babel-plugin-react-compiler": ["babel-plugin-react-compiler@1.0.0", "", { "dependencies": { "@babel/types": "^7.26.0" } }, "sha512-Ixm8tFfoKKIPYdCCKYTsqv+Fd4IJ0DQqMyEimo+pxUOMUR9cVPlwTrFt9Avu+3cb6Zp3mAzl+t1MrG2fxxKsxw=="],
 

@@ -77,6 +77,7 @@ const Reply = ({
           running={thinkingLive}
           startedAt={reply.thinkingStartedAt}
           endedAt={reply.thinkingEndedAt}
+          ms={reply.thinkingMs}
           partHidden={hidden}
         />
       )}

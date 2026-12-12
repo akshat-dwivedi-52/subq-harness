@@ -10,7 +10,9 @@ import {
   useRef,
   useState,
 } from "react";
+import type { ApprovalInfo, ApprovalMode, Decision } from "@/lib/approvals";
 import { isConversationId } from "@/lib/chats";
+import { isProjectId, type Project } from "@/lib/projects";
 import type {
   AssistantMessage,
   ChatMessage,
@@ -21,11 +23,15 @@ import type {
   SendMode,
   ServerEvent,
 } from "@/lib/protocol";
+import { RESEARCH_TOOL } from "@/lib/research";
 import { settleStopped } from "@/lib/settle";
 import { useChatList } from "./useChatList";
+import { useProjects } from "./useProjects";
 
 /** Where this browser remembers which conversation it is showing. */
 const STORAGE_KEY = "subq.conversation";
+// The project the person is working in (a folder the Main Agent may use), remembered like the open chat.
+const PROJECT_KEY = "subq.project";
 
 export interface ChatState {
   /** The first snapshot arrived: until then the page shows nothing instead of flashing the empty state over a saved conversation. */
@@ -42,6 +48,9 @@ export interface ChatState {
   configured: boolean;
   /** True when deep research can run (the server has a TinyFish key). */
   researchReady: boolean;
+  /** Questions a tool is waiting on (it wants to change something), and whether edits go ahead without asking. */
+  approvals: ApprovalInfo[];
+  approvalMode: ApprovalMode;
   /** A failed action (the server refused a message, it is unreachable), shown under the prompt box until dismissed. */
   error: string | null;
   /** Text for the prompt box to show (a suggestion was clicked); `n` changes every time so the same text can be asked for twice. */
@@ -61,6 +70,8 @@ const initial: ChatState = {
   context: EMPTY_CONTEXT,
   configured: true,
   researchReady: false,
+  approvals: [],
+  approvalMode: "manual",
   error: null,
   draft: { n: 0, text: "" },
 };
@@ -84,6 +95,27 @@ function patchReply(
   for (let i = messages.length - 1; i >= 0; i--) {
     const message = messages[i];
     if (message?.role === "assistant" && message.id === id) {
+      const next = messages.slice();
+      next[i] = change(message);
+      return next;
+    }
+  }
+  return messages;
+}
+
+// The reply that owns something (a call, a research's rows), when the server names it by its id, or by what it owns: after a reload the same reply has another id (it comes from the
+// saved history), but its calls keep theirs.
+function patchOwner(
+  messages: ChatMessage[],
+  replyId: string,
+  owns: (reply: AssistantMessage) => boolean,
+  change: (reply: AssistantMessage) => AssistantMessage,
+): ChatMessage[] {
+  const byReply = patchReply(messages, replyId, change);
+  if (byReply !== messages) return byReply;
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const message = messages[i];
+    if (message?.role === "assistant" && owns(message)) {
       const next = messages.slice();
       next[i] = change(message);
       return next;
@@ -123,6 +155,40 @@ function reduce(state: ChatState, action: Action): ChatState {
         context: action.context,
         configured: action.configured,
         researchReady: action.researchReady,
+        approvals: action.approvals,
+        approvalMode: action.approvalMode,
+      };
+    case "approval":
+      return {
+        ...state,
+        approvals: state.approvals.some((a) => a.id === action.approval.id)
+          ? state.approvals
+          : [...state.approvals, action.approval],
+      };
+    case "approval_done":
+      return {
+        ...state,
+        approvals: state.approvals.filter((a) => a.id !== action.id),
+      };
+    case "approval_mode":
+      return { ...state, approvalMode: action.mode };
+    case "subagent_done":
+      // A background sub agent answered: its row (in the reply that made the call) gets the answer and stops being at work.
+      return {
+        ...state,
+        messages: patchOwner(
+          state.messages,
+          action.replyId,
+          (m) => m.tools?.some((t) => t.id === action.callId) ?? false,
+          (reply) => ({
+            ...reply,
+            tools: reply.tools?.map((call) =>
+              call.id === action.callId
+                ? { ...call, status: action.status, result: action.text }
+                : call,
+            ),
+          }),
+        ),
       };
     case "user":
       return {
@@ -186,30 +252,48 @@ function reduce(state: ChatState, action: Action): ChatState {
     case "research":
       return {
         ...state,
-        messages: patchReply(state.messages, action.id, (r) => {
-          const rows = r.research ?? [];
-          const at = rows.findIndex((a) => a.id === action.activity.id);
-          return {
-            ...r,
-            research:
-              at >= 0
-                ? rows.map((a, i) => (i === at ? action.activity : a))
-                : [...rows, action.activity],
-          };
-        }),
+        messages: patchOwner(
+          state.messages,
+          action.id,
+          // a sub agent's step names its call; a research's rows belong to the research call that is running
+          (m) =>
+            action.activity.call
+              ? (m.tools?.some((t) => t.id === action.activity.call) ?? false)
+              : (m.tools?.some(
+                  (t) => t.name === RESEARCH_TOOL && t.status === "running",
+                ) ?? false),
+          (r) => {
+            const rows = r.research ?? [];
+            const at = rows.findIndex((a) => a.id === action.activity.id);
+            return {
+              ...r,
+              research:
+                at >= 0
+                  ? rows.map((a, i) => (i === at ? action.activity : a))
+                  : [...rows, action.activity],
+            };
+          },
+        ),
       };
     case "research_live":
       return {
         ...state,
-        messages: patchReply(state.messages, action.id, (r) => {
-          const next = { ...(r.researchLive ?? {}) };
-          if (action.live) next[action.key] = action.live;
-          else delete next[action.key];
-          return {
-            ...r,
-            researchLive: Object.keys(next).length > 0 ? next : undefined,
-          };
-        }),
+        messages: patchOwner(
+          state.messages,
+          action.id,
+          (m) =>
+            (m.tools?.some((t) => t.id === action.key) ?? false) ||
+            (m.research?.some((a) => a.id === action.key) ?? false),
+          (r) => {
+            const next = { ...(r.researchLive ?? {}) };
+            if (action.live) next[action.key] = action.live;
+            else delete next[action.key];
+            return {
+              ...r,
+              researchLive: Object.keys(next).length > 0 ? next : undefined,
+            };
+          },
+        ),
       };
     case "tool_start":
       return {
@@ -294,8 +378,19 @@ interface ChatApi {
   ) => Promise<boolean>;
   /** Stops the reply being written. */
   stop: () => void;
-  /** Starts a fresh conversation (the old one stays saved on the server). */
+  /** Answers a question a tool asked before changing something. */
+  answerApproval: (id: string, decision: Decision) => Promise<void>;
+  /** Lets edits go ahead without asking (`accept-edits`), or asks for every change (`manual`). Deleting always asks. */
+  setApprovalMode: (mode: ApprovalMode) => Promise<void>;
+  /** Starts a fresh conversation (the old one stays saved on the server). It belongs to the project that is selected. */
   newChat: () => void;
+  /** The folders the Main Agent can work in, the one selected (null: no project: plain chats, no file access), and the ways to change that. */
+  projects: Project[];
+  projectId: string | null;
+  /** Selects a project (or none) and starts a blank chat in it: a chat keeps the project it was started in. */
+  setProject: (id: string | null) => void;
+  addProject: (path: string) => Promise<{ project?: Project; error?: string }>;
+  removeProject: (id: string) => Promise<boolean>;
   /** The saved chats in sidebar order (pinned first, then newest first), and whether the first answer from the server has arrived. */
   chats: ChatSummary[];
   chatsReady: boolean;
@@ -354,17 +449,38 @@ export function ChatProvider({ children }: { children: ReactNode }) {
     openId.current = conversationId;
   }, [conversationId]);
 
+  // The selected project, as state (for drawing) and as a ref (for the callbacks and the stream, which must read the current one, not the one they were made with).
+  const [projectId, setProjectId] = useState<string | null>(null);
+  const projectRef = useRef<string | null>(null);
+  const chooseProject = useCallback((id: string | null) => {
+    projectRef.current = id;
+    setProjectId(id);
+    try {
+      if (id) localStorage.setItem(PROJECT_KEY, id);
+      else localStorage.removeItem(PROJECT_KEY);
+    } catch {
+      // storage is blocked: the choice lasts as long as this page
+    }
+  }, []);
+  const chatsRef = useRef<ChatSummary[]>([]);
+
   const newChat = useCallback(() => {
     const id = newId();
     remember(id);
     dispatch({ t: "open", conversationId: id });
   }, []);
 
-  const openChat = useCallback((id: string) => {
-    if (openId.current === id || !isConversationId(id)) return;
-    remember(id);
-    dispatch({ t: "open", conversationId: id });
-  }, []);
+  const openChat = useCallback(
+    (id: string) => {
+      if (openId.current === id || !isConversationId(id)) return;
+      // A saved chat belongs to the project it was started in: opening it moves the selection there.
+      const saved = chatsRef.current.find((c) => c.id === id);
+      if (saved) chooseProject(saved.projectId);
+      remember(id);
+      dispatch({ t: "open", conversationId: id });
+    },
+    [chooseProject],
+  );
 
   // A chat was deleted: if it is the open one (here, or from another tab), move on to a blank chat. Both paths can arrive; only the first one finds it still open.
   const leaveChat = useCallback(
@@ -378,6 +494,104 @@ export function ChatProvider({ children }: { children: ReactNode }) {
     [],
   );
   const list = useChatList({ leaveChat, reportError });
+  useEffect(() => {
+    chatsRef.current = list.chats;
+  }, [list.chats]);
+  const projectList = useProjects();
+
+  // A new tab or a reload: the remembered project, unless the remembered chat is a saved one (it names its own).
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem(PROJECT_KEY);
+      if (saved && isProjectId(saved)) {
+        projectRef.current = saved;
+        setProjectId(saved);
+      }
+    } catch {
+      // storage is blocked
+    }
+  }, []);
+  useEffect(() => {
+    if (!list.ready || !conversationId) return;
+    const saved = list.chats.find((c) => c.id === conversationId);
+    if (saved && saved.projectId !== projectRef.current)
+      chooseProject(saved.projectId);
+  }, [list.ready, list.chats, conversationId, chooseProject]);
+  // A selected project that no longer exists (removed in another tab): back to plain chats, in a blank chat.
+  useEffect(() => {
+    if (
+      projectList.ready &&
+      projectId &&
+      !projectList.projects.some((p) => p.id === projectId)
+    ) {
+      chooseProject(null);
+      newChat();
+    }
+  }, [
+    projectList.ready,
+    projectList.projects,
+    projectId,
+    chooseProject,
+    newChat,
+  ]);
+
+  const answerApproval = useCallback(
+    async (id: string, decision: Decision): Promise<void> => {
+      if (!conversationId) return;
+      try {
+        await fetch("/api/chat/approval", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ conversationId, id, decision }),
+        });
+      } catch {
+        dispatch({
+          t: "error",
+          message: "Could not reach the server. Is it still running?",
+        });
+      }
+    },
+    [conversationId],
+  );
+  const setApprovalMode = useCallback(
+    async (mode: ApprovalMode): Promise<void> => {
+      if (!conversationId) return;
+      try {
+        await fetch("/api/chat/mode", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ conversationId, mode }),
+        });
+      } catch {
+        dispatch({
+          t: "error",
+          message: "Could not reach the server. Is it still running?",
+        });
+      }
+    },
+    [conversationId],
+  );
+
+  const setProject = useCallback(
+    (id: string | null) => {
+      if (projectRef.current === id) return;
+      chooseProject(id);
+      // The open conversation's tools were fixed when it was made: a different project is a new conversation.
+      newChat();
+    },
+    [chooseProject, newChat],
+  );
+  const removeProject = useCallback(
+    async (id: string): Promise<boolean> => {
+      const gone = await projectList.remove(id);
+      if (gone && projectRef.current === id) {
+        chooseProject(null);
+        newChat();
+      }
+      return gone;
+    },
+    [projectList.remove, chooseProject, newChat],
+  );
   const { refresh: refreshChats, refreshSoon } = list;
 
   // Which conversation to show is a browser fact (localStorage), so it is read after the first render.
@@ -389,8 +603,12 @@ export function ChatProvider({ children }: { children: ReactNode }) {
   // biome-ignore lint/correctness/useExhaustiveDependencies: `reconnects` is only a request to open the connection again
   useEffect(() => {
     if (!conversationId) return;
+    // A chat that is not saved yet learns its project from here (a saved one keeps its own).
+    const project = projectRef.current
+      ? `&projectId=${encodeURIComponent(projectRef.current)}`
+      : "";
     const source = new EventSource(
-      `/api/chat/events?conversationId=${encodeURIComponent(conversationId)}`,
+      `/api/chat/events?conversationId=${encodeURIComponent(conversationId)}${project}`,
     );
     // Text arrives in many tiny pieces: they are merged and applied once per animation frame, so a fast reply does not re-render the message hundreds of times a second.
     const buffer = new Map<
@@ -463,6 +681,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
       if (!conversationId) return false;
       const form = new FormData();
       form.set("conversationId", conversationId);
+      if (projectRef.current) form.set("projectId", projectRef.current);
       form.set("text", text);
       if (mode) form.set("mode", mode);
       if (options?.research) form.set("research", "1");
@@ -548,6 +767,13 @@ export function ChatProvider({ children }: { children: ReactNode }) {
         send,
         stop,
         newChat,
+        answerApproval,
+        setApprovalMode,
+        projects: projectList.projects,
+        projectId,
+        setProject,
+        addProject: projectList.add,
+        removeProject,
         chats: list.chats,
         chatsReady: list.ready,
         openChat,

@@ -22,7 +22,7 @@ const step = (
 ): ResearchActivity => ({
   id,
   kind: "search",
-  by: "Helper 1",
+  by: "Sub Agent 1",
   label: id,
   status: "done",
   at: 1,
@@ -37,7 +37,7 @@ describe("the research log", () => {
       step("p1", {
         kind: "helper",
         by: "lead",
-        worker: "Helper 1",
+        worker: "Sub Agent 1",
         text: "- a finding (https://e.test)",
       }),
       step("s1", {
