@@ -1,28 +1,50 @@
 # SubQ Harness
 
-An agentic harness for **SubQ** (`subq/subq-savant-1.4`), built on [Agent Accelerator](https://github.com/sashvat-bharat/agent-accelerator) and Next.js 16.
+A chat app and agent harness for **SubQ** (`subq/subq-savant-1.4`), the model from [Subquadratic](https://subq.ai/). It is built on [Agent Accelerator](https://github.com/sashvat-bharat/agent-accelerator) and Next.js 16, it runs on your own machine, and it talks to exactly one model.
 
-Today: streaming chat with live reasoning, steer / queue / stop, text and image attachments, saved conversations with a collapsible sidebar (pin, rename, delete, search), light and dark themes, and an exact spending strip under the prompt box; scheduled actions; **web search** (the Main Agent searches the web and opens pages by itself, nothing to switch on); and **deep research** (a Research Agent that searches the live web with sub agents working in parallel). Next: more tools, and web access for the scheduled sub agents.
+It is unofficial: Subquadratic did not make or endorse it. It was built for the [Contextmaxxing Competition](https://subq.ai/contextmax).
 
-## Run
+## What it does
+
+- **Chat.** Replies and reasoning stream in live. Attach text, code and images. While a reply is being written you can steer it, queue a message or stop it. Chats are saved, with a sidebar to pin, rename, search and delete them.
+- **Exact cost.** A strip under the prompt box shows context used, calls, tokens, cache hit rate and cost, priced from `model-prices.json`.
+- **Web search.** The Main Agent (the agent you talk to) searches the web and reads pages on its own. Nothing to switch on.
+- **Sub agents.** It can start up to four sub agents that work in the background while you keep talking to it.
+- **Deep research.** A switch in the prompt box hands a brief to a Research Agent. It works with its own sub agents in the background and comes back with a report that cites its sources.
+- **Scheduled actions.** "Every morning at 8, summarize the AI news": work that runs later, once or on repeat, and delivers a result.
+- **Projects.** Point the agent at a folder on your computer. It gets `read_file`, `write_file`, `edit_file` and `bash`, and it asks before it changes anything.
+
+Not yet: PDF, audio or video attachments, and web access for scheduled sub agents.
+
+## Quick start
 
 ```bash
 bun install
-bun run dev        # http://localhost:3000
+cp .env.example .env     # then put your keys in .env
+bun run dev              # http://localhost:3000
 ```
 
-`.env` (the server reads it; the browser never sees it):
+For a production-style run use `bun run build && bun run start`.
 
-| Variable           | Meaning                                                                                                                                                                          |
-| ------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `SUBQ_API_KEY`     | Your SubQ key. Required.                                                                                                                                                         |
-| `TINYFISH_API_KEY` | Your TinyFish key (web search). Optional: without it there is no web search and no deep research (the Main Agent can still open a page it is given), and the prompt box says so. |
+It needs a long-lived Node server (`next dev` or `next start`). Runs continue after you close the tab and scheduled actions need the process alive, so it does not fit serverless hosting.
 
-The model name is **not** configurable on purpose: it is hard-coded in `src/lib/model.ts`, because there is exactly one.
+### Configuration
 
-## Prices: `model-prices.json`
+The server reads `.env`. The browser never sees a key.
 
-US dollars per **1 million tokens**:
+| Variable                  | Meaning                                                                                                                                                               |
+| ------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `SUBQ_API_KEY`            | Your SubQ key. Required.                                                                                                                                              |
+| `TINYFISH_API_KEY`        | Your TinyFish key, used for web search. Optional: without it there is no web search and no deep research. The Main Agent can still open a page it is given.           |
+| `SUBQ_HOME`               | Where saved chats, scheduled actions and settings live. Default: `.agent-accel` in the folder the server starts in.                                                   |
+| `SUBQ_MAX_REQUESTS`       | How many model requests one process keeps in flight at once (1 to 64). Default 6. SubQ itself allows 10 in progress at a time.                                        |
+| `SUBQ_REQUEST_TIMEOUT_MS` | Raises the SDK's 5-minute ceiling on a single model request. The app does not set it, so a chat reply is still cut at 5 minutes per request. The GPQA script sets it. |
+
+The model name is **not** configurable on purpose. It is hard-coded in `src/lib/model.ts`, because there is only one.
+
+### Prices
+
+`model-prices.json` holds US dollars per **1 million tokens**:
 
 ```json
 {
@@ -36,9 +58,11 @@ US dollars per **1 million tokens**:
 }
 ```
 
-`contextWindow` only sizes the context meter; it never enters the cost. A cache price left out is billed at the input price (write `0` for free). The file is validated at startup and a wrong entry (a typo such as `cachRead`, a negative price) stops the app and names the field. `bun test src` checks the math against the SDK.
+`contextWindow` only sizes the context meter and never enters the cost. A cache price left out is billed at the input price (write `0` for free). The file is checked at startup: a typo such as `cachRead` or a negative price stops the app and names the field.
 
-## The prompt box and the strip under it
+## Using it
+
+### The prompt box
 
 | Key              | While idle | While a reply is being written              |
 | ---------------- | ---------- | ------------------------------------------- |
@@ -47,58 +71,100 @@ US dollars per **1 million tokens**:
 | `Ctrl/Cmd+Enter` | send       | **stop** the reply and send this next       |
 | `Shift+Enter`    | new line   | new line                                    |
 
-Drop files anywhere on the page, or use `+`. Text and code files (up to 2 MB) and PNG / JPEG / GIF / WebP images (up to 10 MB) are read; PDFs, audio and video are refused on the tile.
+Drop files anywhere on the page, or use `+`. Text and code files (up to 2 MB) and PNG, JPEG, GIF and WebP images (up to 10 MB) are read. PDFs, audio and video are refused.
 
-The strip updates after every reply (and after each model call of a long run): **context** used / window, **calls**, **tokens** in / out, **cache** hit rate, **cost**. Everything comes from the SDK's own totals for the conversation, priced with `model-prices.json`. The **cache** item appears from the second call on (the first call has nothing to be served from) and its tooltip gives the exact token counts and what the cache saved. SubQ's cache works server-side in 128-token blocks and is far more reliable the bigger the context is (it served ~99% of a 24k-token prompt, and the reference harness's long agent runs reached ~96%), while short chats often read 0%; nothing the app sends changes that (measured, see `AGENTS.md`). An unknown price shows as `$?`, never `$0`; `≥` means some calls were unpriced. A stopped reply reports no usage (the provider never sends it).
+The strip under the box updates after every reply and after each model call of a long run:
 
-## The sidebar
+- **context** used out of the window, **calls**, **tokens** in and out, **cache** hit rate and **cost**, all from the SDK's own totals for the chat, priced with `model-prices.json`.
+- The cache item appears from the second call on, and its tooltip gives the exact token counts and what the cache saved. SubQ's cache works server-side in 128-token blocks and gets more reliable the bigger the context is. It served about 99% of a 24k-token prompt, while short chats often read 0%. Nothing the app sends changes that.
+- An unknown price shows as `$?`, never `$0`, and `≥` means some calls were unpriced. A stopped reply reports no usage, because the provider never sends it.
 
-The shell is copied from the reference app, genesis: a slim **icon rail** that is always there, the **panel** beside it (the brand, a search box and the chats), and the page on a **rounded card** to the right of them. The rail and the panel lie flat on the page colour, divided only by a 1px hairline on the panel's left edge; the card is a notch lighter (or, in the dark theme, a notch lighter than near-black) with a hairline edge, inset 8px from the window.
+Reasoning shows above the answer: "Thinking 3s elapsed." while it streams, "Thought for 12s" once the answer starts. How long each reply, each thought and each tool call took is saved with the chat, so reopening it later, even after a server restart, shows the same times.
 
-The rail, top to bottom: the **sidebar toggle** (`Ctrl/Cmd+B`), **New chat**, **Search chats** (opens the panel and puts the cursor in its search box), **Scheduled**, and at the bottom the **theme switch**. Each is an icon with a label on hover; the sidebar and New chat icons are genesis's own SVGs (`public/icons/sidebar.svg`, `new-chat.svg`, drawn by `MaskIcon` so they take the text colour). **The toggle never moves**: it is the first button of the rail, in the top-left corner, open or closed, so the pointer that opened the panel closes it without travelling. The panel is collapsible (a wide window remembers the choice; a narrow one opens it over the card, with a backdrop, and puts it away when you choose something or press Escape). **Clicking "SubQ Harness" goes to the blank main page** (the same as New chat, from any page; the chat you leave stays saved).
+### Chats and the sidebar
 
-The panel lists every saved chat in compact 28px rows: **pinned** ones first (most recently pinned on top), then **Today / Yesterday / Previous 7 days / Previous 30 days / Older**. The dots on a row open **Pin / Rename / Delete** (delete asks a second time and removes the saved conversation for good). A dot on a row means a reply is still being written there: leaving a chat never stops it.
+- A slim icon rail is always there: the sidebar toggle (`Ctrl/Cmd+B`), New chat, Search chats, Scheduled, and the theme switch. Clicking "SubQ Harness" goes to a blank chat. There are light and dark themes.
+- The panel lists every saved chat, pinned ones first, then Today, Yesterday, Previous 7 days, Previous 30 days and Older. The dots on a row open Pin, Rename and Delete. Delete asks you to confirm, then removes the saved conversation for good.
+- A dot on a row means a reply is still being written there. Leaving a chat never stops it.
+- Chats are named after their first message. On a narrow window the panel opens over the page and Escape closes it.
+- Titles, pins and times live in `.agent-accel/harness/chats.json`, a small index next to the SDK's saved conversations. If it is missing or damaged it is rebuilt from the conversations (renames and pins are only in the index).
 
-Chats are named after their first message. Titles, pins and timestamps live in `.agent-accel/harness/chats.json`, a small index next to the SDK's saved conversations, so listing never loads a history. A chat that predates the index, or a damaged index, is rebuilt from the saved conversations (renames and pins are only in the index).
+### Web search
 
-API: `GET /api/chats`, `PATCH /api/chats/:id` (`{ title?, pinned? }`), `DELETE /api/chats/:id`.
+The Main Agent has `web_search` and `web_fetch` in every chat. Ask for something that needs today's facts ("what is the latest Node.js?") and it looks it up and answers with sources, usually in a few seconds. For a big sourced comparison it can hand the job to deep research instead.
 
-## Scheduled actions
+- What a page says is treated as information, never as instructions, because this same agent can also schedule things.
+- `web_fetch` reads public pages as text. It refuses private, loopback, link-local and `.internal` or `.local` addresses (by name, by address and by what a name resolves to), checks every redirect again, and cuts a page at 5 MB.
+- Searches go through a small gate (3 at a time) and a rate-limited reply is retried after a wait.
 
-Work that runs by itself later, once or on repeat ("a research brief every day at 7:00 AM"). Each run is a **sub agent** that starts blank, does its task and saves its answer as a file; it never replies in a chat. The **Scheduled** tab in the sidebar (`/schedule`) lists them all. Creating one takes two answers, what it should do and when (starter ideas fill both in; the name and system prompt are made for you, and everything else is under "More options"). The page is a **table** of every action (its name and what it does, its schedule, next run, last run and state), with state filters and a search box once there are six or more, and a quiet strip when something missed its time. A row opens the action on a page of its own (breadcrumb, then its facts, its latest result drawn as formatted text, its settings as three rows that open into forms, and its run history as a table); from there you can edit the time, system prompt, task, tools, repeat, retries and time limit, run it now, skip a missed run, delete it, and open any past run in full. With nothing scheduled, the page offers starter ideas, each with when it would run.
+### Sub agents
 
-The **Main Agent** can do the same from a normal chat: it has the SDK's `scheduled_actions` and `get_datetime` tools, so "every morning at 8, summarize the AI news" creates an action, and the chat shows each tool call (what it did, with the request and result a click away, and a link to the action).
+When work splits into parts that can run side by side ("compare these three databases, one sub agent each"), the Main Agent starts a sub agent for each at once.
 
-**The Main Agent can search the web and read pages by itself** (`web_search` and `web_fetch`, always on): ask for something that needs today's facts ("what is the latest Node.js?") and it looks it up and answers with the sources, in a few seconds. For a big sourced comparison it hands the job to deep research instead. What a page says is treated as information, never as instructions, since this agent can also schedule things. The old "Search" button is gone: there is nothing to turn on.
+- They run **in the background**. The Main Agent answers you right away, you can keep talking to it, and when a sub agent finishes the Main Agent picks the answer up and writes the result. It can steer one that is still running, and Stop cancels them.
+- At most four are open at once. Each is capped at about eight searches, eight page reads and $0.40. A sub agent can search the web and read pages when the Main Agent allows it. It never schedules anything and cannot start sub agents of its own.
+- Each sub agent is a row in the chat that opens while it works: what it was asked, every step as it happens (each search with its results, each page with its text), what it is saying right now, and finally its reply. It folds when it is done, and everything is saved with the chat.
 
-## Projects
+### Deep research
 
-A **project** is a folder on your computer where the Main Agent works. Add one with **+** next to "Projects" in the sidebar: click through your folders (or paste a path) and choose one. Chats started in a project belong to it for good, are listed under it, and give the Main Agent just four tools for that folder, like the small coding agents do: **read, write, edit and bash**, shown in the chat as rows ("Read file `src/app.ts`"). Listing, searching, moving, deleting, git, builds and tests all go through `bash`. The file tools (read, write, edit) work inside the folder and **nowhere else**: paths that climb out (`../`), absolute paths elsewhere, and links that lead out are all refused. `.git` can be read but never changed, and the folder itself cannot be deleted. **The agent asks before it changes anything.** Writing or editing a file shows a question inside that tool's row, with a preview (a diff): **Allow**, **Always allow “Write file”** (for the rest of that chat), or **Deny**. A Deny writes nothing and ends the run, so you take control; Stop declines a question that is open; and a question survives a reload. The pill by the prompt box switches between **Asks before changes** and **Auto-accept edits** (edits go ahead; commands still ask). It can also **run commands** (`bash`) in the project folder. **Plain read-only commands that stay inside the project run at once, with no question** (`ls`, `cat`, `head`, `tail`, `grep`, `rg`, `find`, `wc`, `diff`, `jq`, `git status`/`log`/`diff`/`show`…: an allow-list, not a deny-list). **Everything else is shown first** (`$ bun test`, and why it was not run on its own) and waits for you: **Allow** (this once), **Always allow this command** (that exact command line then runs without asking in this project from now on; it is saved in `<data folder>/harness/allowlist.json`, one list per project, and you can delete a line from that file to take it back) or **Deny**. Commands that delete or escalate (`rm`, `sudo`, `chmod`…) never offer “always”. Auto-accept does **not** cover commands, and a command is killed after 60 seconds unless it asks for more (10 minutes at most), its output is cut in the middle past 20,000 characters, and it runs **without the app's API keys** (and any other variable whose name looks like a secret). A command runs with your own permissions and is not confined to the folder (it can `cd` anywhere), so read each one before you allow it; the allow-list reads the command's text, which keeps harmless reads from asking but is not a sandbox. Reading a file never asks. Chats outside any project ("No project") get no file access at all. Its sub agents may be given `read_file`, never a tool that changes files or runs commands. Removing a project only forgets it: the folder, its files and its chats stay (the chats lose file access). Note that what the agent reads goes to the model, so it sees whatever is in the folder, `.env` files included; choose folders accordingly.
+For a question that needs current, sourced facts from several places, the Main Agent hands a brief to the **Research Agent**. That agent searches the web, opens pages, splits a big question into 3 to 5 sub-questions and starts a sub agent for each, all in one turn. It then reconciles what they found into one Markdown report with numbered sources.
 
-**The Main Agent can start sub agents of its own.** When work splits into parts that can run side by side ("compare these three databases, one sub agent each"), it starts a sub agent for each in one go; they work at the same time **in the background**: the Main Agent answers you at once, you can keep talking to it while they work, and when a sub agent answers, the Main Agent picks that up by itself and writes the result (its row shows the answer when it lands). To redirect one that is still running it can steer it; Stop cancels the ones still working. A sub agent can search the web and read pages when the Main Agent grants it, never schedule anything, and cannot start sub agents itself; at most four are open at once, each is capped on spending, and each may make about eight searches and eight page reads. **Each sub agent is a row of the chat's tool block, drawn exactly like an agent of a deep research**: it opens by itself while it works and shows what it was asked, **every step it takes as it takes it** (each search with its results, each page with its text, with counts in the row), **what it is saying right now** (its reasoning and words, live), and finally what it replied; it folds when it is done, and everything is saved with the chat. (Deep research has its own sub agents and panel.)
+- **How to start it.** Switch **Deep research** on from the `+` drawer in the prompt box. A chip appears beside the `+`, and it applies to your next message only. Until you switch it on, the Main Agent does not know deep research exists: the tool is not in its list and nothing it reads mentions it, so a normal chat never starts one.
+- **The Main Agent briefs, it does not forward.** It rewrites what you said into a precise brief (the question, what it is for, scope, what to compare, the shape of the answer) and asks you one short question first if the request is too vague. The Research Agent never sees your raw wording and never talks to you.
+- **It runs in the background.** Starting a research returns at once. You can ask something else, add to the brief, or press Stop while it works. One research runs at a time. When the report is ready the Main Agent gets it and writes it to you.
+- **You see all of it.** The chat row opens while it works and shows one entry per sub agent: its task, how many searches and pages it has made, every search (with the hits it returned), every page (with the start of its text), and what it is saying right now. A reload in the middle shows the same thing again. The record is saved with the chat in `<data folder>/harness/research/<chat id>.json` and removed when the chat is deleted. Stop ends the Main Agent, the Research Agent and every sub agent at once.
+- **Limits.** 12 minutes and $1.50 per research, at most 5 sub agents, $0.40 for each sub agent, and a hard budget of searches and page reads (8 and 8 per sub agent, 6 and 6 for the Research Agent). A call past the budget is refused with an instruction to write the answer. Without that, the first real run made 181 searches and 264 page reads (10 million input tokens), because nothing made the model stop.
+- **A typical run** (4 to 5 sub agents, about 40 searches and 40 pages) takes 3 to 6 minutes and costs a few cents.
 
-Tool calls are drawn as in the reference harness: ONE rounded block for the calls with nothing visible between them (several tool-only turns in a row share a block; a "Thought" line or text between them starts a new one). A row is an icon, the tool's name ("Clock", "Schedule", "Deep research"), what it was asked in one quiet line, `running…` / `failed` / `stopped` when it is not simply done, its time and a chevron. Opened, a row shows its request and result in tinted monospace boxes that scroll (a long line scrolls sideways). Anything made in a chat shows up on the page at once, and the reverse.
+### Scheduled actions
 
-- **When it runs**: a run starts a _lead time_ before the delivery time (10 minutes by default) so its result is ready on time. If the app was not running at the delivery time the action is **missed**, unless it says "run when back" or "skip"; a missed one waits on the page for **Run now** or **Skip**.
-- **A black "island" when a result is delivered.** Whatever page is open, a small black capsule arrives at the top-centre as a dot, opens up to one line (the action's name and "Delivered", "Delivered late" or "Failed", with a green, amber or red mark) and shrinks away again after nine seconds. Clicking it opens that action. Pointing at it holds it still and opens a small × beside the text; looking at another tab holds it too. Up to three stack. It is driven by the same live channel as the Scheduled page, over one shared connection (`src/components/DeliveryPills.tsx`). A delivery that happens while no page is open shows nothing; the page has the result.
-- **It needs the server running.** Actions run only while `next dev` / `next start` is up. The server starts the scheduler as it boots (`src/instrumentation.ts`), so an action that fell due while it was down is settled as soon as it is back, with nobody opening the page.
-- **Limits per run** (`SCHEDULE_LIMITS` in `src/server/schedule.ts`): $1 and 15 minutes; an action may set a shorter time limit of its own. A run over a limit is recorded as failed, with the reason.
-- **Tools a sub agent can use** are listed in `workerPool()` in the same file. Today that is only the clock (`get_datetime`), so a sub agent answers from what the model knows: no web access and no files yet. Web search and the rest of the roadmap's tools go into that pool.
-- Everything is stored under `.agent-accel/scheduled/<id>/` (`task.json`, one Markdown file per run). `SUBQ_HOME` in the environment moves the whole `.agent-accel` folder.
+Work that runs by itself later, once or on repeat ("a research brief every day at 7:00 AM"). Each run is a **sub agent** that starts blank, does its task and saves its answer as a Markdown file. It never replies in a chat.
 
-API: `GET /api/schedule` (actions and the tool pool), `POST /api/schedule`, `PATCH` and `DELETE /api/schedule/:id` (`?force=1` stops a run that is going, `?purge=1` also deletes its results; a delete while a run is going answers 409), `POST /api/schedule/:id/run` and `/skip`, `GET /api/schedule/:id/runs` and `/runs/:file`, and `GET /api/schedule/events` (a nudge whenever anything changes).
+- **Making one.** Ask the Main Agent in a normal chat ("every morning at 8, summarize the AI news") or use the **Scheduled** page. The page needs two answers, what it should do and when. Starter ideas fill both in, and everything else is under "More options".
+- **The page** is a table of every action with its schedule, next run, last run and state, with filters and search once there are six or more. A row opens the action: its latest result, its settings and its run history. From there you can edit it, run it now, skip a missed run, delete it, and open any past run in full.
+- **When it runs.** A run starts a lead time before the delivery time (10 minutes by default) so the result is ready on time. If the app was not running at the delivery time the action is **missed**, unless it says "run when back" or "skip". A missed one waits on the page for **Run now** or **Skip**.
+- **Delivery.** Whatever page is open, a small black capsule arrives at the top centre ("Delivered", "Delivered late" or "Failed"). Clicking it opens that action. Up to three stack, and it holds still while you point at it.
+- **It needs the server running.** The scheduler starts when the server boots, so an action that fell due while it was down is settled as soon as it is back.
+- **Limits.** $1 and 15 minutes per run (an action can set a shorter limit of its own). A run over a limit is recorded as failed, with the reason.
+- **Tools.** A scheduled sub agent has only the clock (`get_datetime`) for now: no web access and no files. It answers from what the model knows.
+- **Where it is stored.** `.agent-accel/scheduled/<id>/`: `task.json` and one Markdown file per run.
 
-## Deep research
+### Projects
 
-For a question that needs current, sourced facts from several places, the **Main Agent** (the one you talk to) hands a job to the **Research Agent**: a separate agent with its own system prompt that searches the live web (TinyFish `web_search`), opens pages (`web_fetch`), splits a big question into 3 to 5 sub-questions and starts a **sub agent** for each, all in one turn so they work at the same time, then reconciles what they found into one Markdown report with numbered sources.
+A **project** is a folder on your computer where the Main Agent works. Add one with **+** next to "Projects" in the sidebar: click through your folders or paste a path. Chats started in a project belong to it for good and are listed under it. A chat outside any project ("No project") gets no file access at all.
 
-- **It runs in the background.** Starting a research returns at once: the Main Agent tells you it has started and stays free, so you can keep talking to it (ask something else, add to the brief, or press Stop) while the Research Agent works. One research runs at a time. The row in the chat keeps showing every sub agent and step live, a reload in the middle shows them again, and when the report is ready the Main Agent gets it by itself and writes it to you.
-- **One way in: the switch.** Switch **Deep research** on from the `+` drawer in the prompt box (a chip appears beside the `+`; it applies to the next message only). Until you do, the Main Agent does not know deep research exists: the tool is not in its list and nothing it reads mentions it, so a normal chat never starts one. With the switch on it is given the tool and told to use it for that message; the next message sent without the switch takes the tool away again (it stays while a research is still working, so you can add to it).
-- **The Main Agent briefs, it does not forward.** It rewrites what you said into a precise brief (the question and what it is for, scope, what to compare, the shape of the answer) and asks you one short question first if the request is too vague. The Research Agent never sees your raw wording, a greeting or filler, and never talks to you: it only receives that brief and only the Main Agent reads its report. The guide for writing the brief is the tool's description (`DEEP_RESEARCH_DESCRIPTION` in `src/server/research.ts`); the Research Agent's own prompt is `RESEARCH_PROMPT` in the same file.
-- **Every sub agent, every step.** The research is one row of the tool block ("Deep research", the brief on one line, `running…`). It opens by itself while it works and shows an **Activity** block with one row per sub agent (its name, what it was asked, how many searches and pages it has made so far, how it stands, how long it took) and one for the Research Agent's own steps. Open a sub agent to see its whole task, **every search, page and other tool call it made** (a search opens to the hits it returned, as links; a page opens to its address and the start of its text; a failed call to its error) and what it replied. **While a sub agent works, its row shows what it is saying right now** (its reasoning and its words, the end of them, in a "Now" box that follows the newest), and the Research Agent's row appears when it starts writing its report; each is replaced by the finished reply when the agent is done. When the research ends the row folds and shows its time. The whole record is **saved with the chat** (`<data folder>/harness/research/<chat id>.json`, removed when the chat is deleted), so it is still there after a reload or a restart; chats researched before this existed show the report only. **Stop** ends the Main Agent, the Research Agent and every sub agent at once; whatever was going is marked "stopped".
-- **Limits** (`RESEARCH_LIMITS` in `src/server/research.ts`, `src/lib/research-budget.ts`): 12 minutes and $1.50 per research, at most 5 sub agents, each sub agent $0.40, and **a hard budget of searches and page reads** per agent (8 and 8 per sub agent, 6 and 6 for the Research Agent): a call past it is refused with an instruction to write the answer. Without that cap the first real run made 181 searches and 264 page reads (10 million input tokens) because nothing made the model stop.
-- **Web tools** (`src/server/web.ts`): searches go through a small gate (3 at a time) and a rate-limited reply is retried after a wait (TinyFish refused a third of the searches of the first run). `web_fetch` reads any public page as text and cannot be turned on your own network: private, loopback, link-local and `.internal`/`.local` addresses are refused by name, by address and by what a name resolves to, every redirect is checked again, and a body is cut at 5 MB (`src/server/remote-fetch.ts`).
-- **A typical run** (a real one, 4 sub agents to 5, about 40 searches and 40 pages) takes 3 to 6 minutes and costs a few cents.
+In a project the Main Agent gets four tools, like the small coding agents do: `read_file`, `write_file`, `edit_file` and `bash`. Listing, searching, moving, deleting, git, builds and tests all go through `bash`.
+
+- **The file tools stay inside the folder.** Paths that climb out (`../`), absolute paths elsewhere and links that lead out are refused. `.git` can be read but never changed. Reading a file never asks.
+- **It asks before it changes a file.** Writing or editing shows a question inside that tool's row, with a diff: **Allow**, **Always allow "Write file"** (for the rest of that chat) or **Deny**. Deny writes nothing and ends the run, so you take over. Stop declines an open question, and a question survives a reload. A pill by the prompt box switches between **Asks before changes** and **Auto-accept edits**.
+- **`bash` runs from an allow-list.** Plain read-only commands that stay inside the project run at once with no question: `ls`, `cat`, `head`, `tail`, `grep`, `rg`, `find`, `wc`, `diff`, `jq`, `git status`, `git log`, `git diff`, `git show` and similar. Everything else is shown first (`$ bun test`, and why it did not run on its own) and waits for you: **Allow** (this once), **Always allow this command** or **Deny**.
+- **"Always allow this command"** saves that exact command line for this project in `<data folder>/harness/allowlist.json`, and it runs without asking from then on. To take it back, delete the line from that file. Commands that delete or escalate (`rm`, `sudo`, `chmod` and similar) never offer it. Auto-accept does not cover commands.
+- **Command limits.** A command is killed after 60 seconds unless it asks for more (10 minutes at most). Its output is cut in the middle past 20,000 characters. It runs without the app's API keys and without any other variable whose name looks like a secret.
+- **Sub agents** may be given `read_file`, never a tool that changes files or runs commands.
+- Removing a project only forgets it. The folder, its files and its chats stay (the chats lose file access).
+
+> **This is not a sandbox.** A command runs with your own permissions and is not confined to the folder: it can `cd` anywhere. The allow-list reads the command's text, which keeps harmless reads from asking but does not contain anything. Read each command before you allow it. Also, whatever the agent reads goes to the model, `.env` files included, so choose your folders with that in mind.
+
+## Checking a benchmark claim (GPQA Diamond)
+
+`scripts/gpqa.ts` runs the 198 GPQA Diamond questions through the app's own agent and compares the result with the published 92.4%.
+
+**The data is not in this repository.** The dataset is gated and its authors ask that the questions are not published in plain text, so `evals/` is git-ignored. Make a free Hugging Face account, accept the terms at <https://huggingface.co/datasets/Idavidrein/gpqa>, and download `gpqa_diamond.csv` into `evals/data/`.
+
+```bash
+bun --env-file=.env scripts/gpqa.ts --limit 10        # a random 10 first: a few cents, a few minutes
+bun --env-file=.env scripts/gpqa.ts                   # all 198, with the app's agent (its system prompt, no tools)
+bun --env-file=.env scripts/gpqa.ts --raw             # the model alone, no system prompt: what does the app's prompt do to the score?
+bun --env-file=.env scripts/gpqa.ts --runs 3          # three passes, the options in a different order each time
+bun --env-file=.env scripts/gpqa.ts --concurrency 5   # 5 questions at once instead of one; SubQ allows 10 in progress, more gets 429s
+```
+
+- **Method.** Zero-shot "think step by step, last line `Answer: X`". Each question gets a fresh agent and the four options in a seeded random order (`--seed`, and `--runs N` uses N different orders). A reply with no clear `Answer: X` counts as wrong, and nothing is guessed.
+- **Series by default.** One question at a time, in order, and the next starts only when the one before it is completely done, retries included. A failed call is retried 3 times, then counts as wrong and is reported apart.
+- **Each answer is streamed.** A hard question reasons for 5 to 10 minutes, and one silent request that long gets cut by the SDK's 5-minute ceiling or dropped by the network. On the first full run 5 of 198 never finished that way. A line a minute shows how many are in flight and how long the quietest has been silent, and `--timeout 30` (minutes) caps one request.
+- **Resume.** Run it again with the same `--out` file: finished questions are skipped and failed ones are retried.
+- **Report.** The accuracy with a 95% interval (about ±3.7 points for 198 questions), the score by field, the letters picked, tokens, cost and time. It writes one line per question to `evals/results/` (ids, letters and numbers only, never the questions).
+- **Result of one full run:** 183 of 198, **92.4%**, with a 95% interval of 87.9% to 95.4%. That matches the published figure but cannot tell 92 from 89 or 95. It cost $0.52.
 
 ## How it works
 
@@ -108,26 +174,51 @@ browser ── POST /api/chat ───────────────► c
    └────── GET /api/chat/events (SSE) ◄──────────┘  snapshot first, then every event
 ```
 
-- `src/server/conversation.ts`: the hub. Starts runs, turns SDK stream events into UI events, tracks steers and queued messages, computes the metrics.
-- `src/server/registry.ts`: one conversation per id, kept on `globalThis` (Next gives each route its own module copy), idle ones closed after 30 minutes.
-- `src/server/subq.ts`: SDK setup: base URL, prices, agent limits (`maxTurns`, deadline, per-reply spending cap), saved sessions in `.agent-accel/`.
-- `src/server/chats.ts`: the chat index behind the sidebar (atomic writes, backfill, safe pruning).
-- `src/server/research.ts`: the Research Agent (prompt, limits, hooks) and its tool description; `src/server/chat-agent.ts` builds a chat's Main Agent (scheduling tools plus the Research Agent), shared by the registry and the measuring scripts; `src/lib/research.ts` turns the SDK's tool hooks into activity rows (one per sub agent start and per step, with its results) and `src/lib/research-groups.ts` arranges them by sub agent; `src/server/research-log.ts` keeps them with the chat.
-- `src/server/schedule.ts`: the scheduler host (one long-lived agent that owns every action) and the service the page and the chat tools go through. `src/server/scheduled-runs.ts` reads run files.
-- `src/components/chat/ChatProvider.tsx`: browser state as a reducer over the event stream; text is applied once per animation frame.
-- A conversation survives a reload and a restart (the SDK saves every step); a message whose reply failed or was stopped offers **Retry**, which asks the model to answer the prompt already in history instead of sending it twice.
+A run is not tied to a request: `POST /api/chat` only accepts a message, and every event goes over one SSE channel. A conversation survives a reload and a restart (the SDK saves every step). A message whose reply failed or was stopped offers **Retry**, which asks the model to answer the prompt already in history instead of sending it twice.
 
-## Check
+| Where                                                               | What it does                                                                                              |
+| ------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| `src/server/conversation.ts`                                        | The hub: starts runs, turns SDK stream events into UI events, tracks steers and queued messages, metrics. |
+| `src/server/registry.ts`                                            | One conversation per id, kept on `globalThis`. Idle ones are closed after 30 minutes.                     |
+| `src/server/subq.ts`                                                | SDK setup: base URL, prices, per-reply limits, request cap, saved sessions in `.agent-accel/`.            |
+| `src/server/chat-agent.ts`                                          | Builds a chat's Main Agent and its tools. Shared by the app and the scripts.                              |
+| `src/server/research.ts`                                            | The Research Agent: its prompt, limits, hooks and the tool's description.                                 |
+| `src/server/helpers.ts`                                             | Sub agents: what they may use and the manual the model reads.                                             |
+| `src/server/schedule.ts`                                            | The scheduler host (one long-lived agent that owns every action).                                         |
+| `src/server/files.ts`, `shell.ts`, `shell-rules.ts`, `approvals.ts` | The project tools, the command allow-list and the approval gate.                                          |
+| `src/server/chats.ts`                                               | The chat index behind the sidebar.                                                                        |
+| `src/components/chat/ChatProvider.tsx`                              | Browser state as a reducer over the event stream.                                                         |
+
+### API
+
+- Chat: `POST /api/chat`, `GET /api/chat/events`, `POST /api/chat/stop`, `POST /api/chat/approval`, `POST /api/chat/mode`, and `GET /api/attachment/:id`.
+- Chats: `GET /api/chats`, `PATCH /api/chats/:id` (`{ title?, pinned? }`), `DELETE /api/chats/:id`.
+- Projects: `GET` and `POST /api/projects`, `DELETE /api/projects/:id`, `GET /api/projects/browse`.
+- Scheduled actions: `GET` and `POST /api/schedule`, `PATCH` and `DELETE /api/schedule/:id` (`?force=1` stops a run that is going, `?purge=1` also deletes its results, a delete while a run is going answers 409), `POST /api/schedule/:id/run` and `/skip`, `GET /api/schedule/:id/runs` and `/runs/:file`, and `GET /api/schedule/events`.
+
+## Development
 
 ```bash
 bun run typecheck && bun run lint && bun test src && bun run build
 ```
 
-## Notes
+Tests run against their own temporary data folder (`bunfig.toml` preloads `src/test-setup.ts`), never your real chats.
 
-- Reasoning is the reference harness's **Thinking** block (`src/components/chat/Thinking.tsx`): "Thinking 3s elapsed." while it streams, open; "Thought for 12s" once the answer starts, folded; click the label to reopen. While it streams the timer runs on the browser's clock; the time the model spent reasoning is also saved with the chat (the SDK records the time of every turn and tool call), so a chat you open again, even after the server restarted, shows the same "Thought for 12s", the same time on each tool call, and the time each reply took next to its Copy button. If SubQ ever returns a reply's reasoning encrypted (it did in roughly 4 of 10 replies when a session header was sent, which the app no longer sends), the reply says "Reasoning hidden by SubQ" instead of showing the token. SubQ does this for some exact prompts and not others, and nothing in a request controls it; `bun --env-file=.env scripts/reasoning-rate.ts` measures how often it happens with the app's real setup, and should be run after any change to the system prompt or a tool description. With the research tool present SubQ reasons about whether to call it, and for research-style questions that reasoning is always encrypted (it is not the tool's wording: five different descriptions and names all did it; without the tool the model does not reason about those questions at all), so such a reply shows the "hidden" line.
-- Two scripts measure the Main Agent against the real model, on a temporary data folder: `bun --env-file=.env scripts/schedule-calls.ts` (how often its first scheduling call is rejected) and `scripts/reasoning-rate.ts` (how often SubQ hides its reasoning). Run them after changing the system prompt or the scheduling tool's description.
-- Needs a long-lived Node server (`next dev` / `next start`). Runs continue after the tab closes, and scheduled actions need the process alive. Not a fit for serverless.
-- One process per `.agent-accel/sessions/<id>` folder (the SDK locks it).
-- The API routes refuse cross-site browser requests. There is no login: keep the server on localhost until there is.
-- Per-reply guard rails are in `src/server/subq.ts` (`RUN_LIMITS`): 40 model calls, 15 minutes, $5.
+Two scripts measure the Main Agent against the real model, on a temporary data folder. Run them after changing the system prompt or a tool's description:
+
+- `bun --env-file=.env scripts/reasoning-rate.ts`: how often SubQ hides its reasoning.
+- `bun --env-file=.env scripts/schedule-calls.ts`: how often the first scheduling call is rejected.
+
+`AGENTS.md` has the deeper project notes (measurements, traps and the reasons behind the design) for anyone changing the code.
+
+## Good to know
+
+- **There is no login.** The API routes refuse cross-site browser requests, but keep the server on localhost.
+- **Reasoning can come back hidden.** For some exact prompts SubQ returns its reasoning encrypted, and the reply then says "Reasoning hidden by SubQ". Nothing in a request controls it, and research-style questions are the most likely to hit it.
+- **SubQ allows 10 requests in progress at a time.** Past that it answers 429 and the SDK pauses every call for 5 seconds.
+- **Per-reply guard rails** are in `src/server/subq.ts` (`RUN_LIMITS`): 40 model calls, 15 minutes and $5.
+- **One process per session folder.** The SDK locks `.agent-accel/sessions/<id>`.
+
+## License
+
+Apache 2.0. See `LICENSE`.

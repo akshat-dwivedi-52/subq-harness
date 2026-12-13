@@ -55,6 +55,32 @@ export const HOME_DIR =
 let homeSet = false;
 
 /**
+ * The limits of one run. By default only the guard rails above; the SDK then also cuts ANY single model request at 5 minutes, and a long reasoning
+ * answer is one request (3 of GPQA's 198 questions never finished for that reason, and a retry reasons just as long). `SUBQ_REQUEST_TIMEOUT_MS`
+ * (1 second to 2 hours) raises that ceiling, and the run's deadline with it. The app does not set it; the benchmark script does.
+ */
+export function runLimits(
+  env: Record<string, string | undefined> = process.env,
+): { deadlineMs: number; requestTimeoutMs?: number } {
+  const n = Number(env.SUBQ_REQUEST_TIMEOUT_MS);
+  if (!Number.isInteger(n) || n < 1000)
+    return { deadlineMs: RUN_LIMITS.deadlineMs };
+  const requestTimeoutMs = Math.min(n, 2 * 3_600_000);
+  return {
+    requestTimeoutMs,
+    deadlineMs: Math.max(RUN_LIMITS.deadlineMs, 2 * requestTimeoutMs),
+  };
+}
+
+/** How many requests this process may have in flight at once: 6, or `SUBQ_MAX_REQUESTS` (a whole number from 1 to 64). */
+export function maxRequests(
+  env: Record<string, string | undefined> = process.env,
+): number {
+  const n = Number(env.SUBQ_MAX_REQUESTS);
+  return Number.isInteger(n) && n >= 1 ? Math.min(n, 64) : 6;
+}
+
+/**
  * Tells the SDK about SubQ: where it lives and what it costs. Safe to call again and again; every agent creation does.
  * The SDK keeps both in memory only, so they must be set in every process that creates agents.
  */
@@ -78,8 +104,8 @@ export function ensureSubq(): void {
       // on INSTRUCTIONS) but never at random. Prompt-cache hits were the same with and without the header, so nothing is lost. src/lib/reasoning.ts hides such a token whenever it appears.
       compat: { no_session_headers: true },
       // SubQ refuses a model's requests beyond a number at once ("Concurrent requests limit exceeded", seen at 12). A research runs several helpers at the same time, so the SDK keeps a
-      // line: at most this many requests in flight in this process, the rest wait their turn instead of failing.
-      concurrency: { max_requests: 6 },
+      // line: at most this many requests in flight in this process, the rest wait their turn instead of failing. `SUBQ_MAX_REQUESTS` raises or lowers it (the GPQA check does).
+      concurrency: { max_requests: maxRequests() },
     },
   });
   // Prices are US dollars per 1M tokens. `contextWindow` only sizes the context meter, it never enters the cost.
@@ -128,7 +154,7 @@ export function createAgent(
     sessionId,
     persist: {},
     maxTurns: RUN_LIMITS.maxTurns,
-    limits: { deadlineMs: RUN_LIMITS.deadlineMs },
+    limits: runLimits(),
     budget: { maxCostUsd: RUN_LIMITS.maxCostUsd },
     // `thinking` is left out: for an OpenAI-compatible service the SDK would drop it with a warning on every call.
     ...helpers,
