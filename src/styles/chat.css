@@ -15,9 +15,19 @@
 }
 
 .column {
-  width: min(722px, calc(var(--stage-w) - 32px));
+  width: min(722px, calc(100% - 32px));
   margin: 0 auto;
   position: relative;
+}
+
+.messages-scroll.blank .column {
+  display: flex;
+  flex-direction: column;
+  min-height: calc(
+    var(--stage-h) -
+    var(--input-clearance, 300px) +
+    var(--input-fade, 120px)
+  );
 }
 
 /* ---------- Custom scrollbars: slim rounded thumb, no track ---------- */
@@ -67,9 +77,10 @@
   background-color: var(--c-thumb-hover);
 }
 
-/* Keeps the thumb off the rounded corners of the output box */
+/* Keeps the thumb off the rounded corners of the output box and long user bubbles */
+.user::-webkit-scrollbar-track,
 .tool-box::-webkit-scrollbar-track {
-  margin: 6px;
+  margin: 8px 0;
 }
 
 @supports not selector(::-webkit-scrollbar) {
@@ -86,68 +97,6 @@
 
 /* ---------- Turns ---------- */
 
-.turn + .turn,
-.turn + .pending-list,
-.turn + .typing {
-  margin-top: 32px;
-}
-
-.user-row {
-  gap: 8px;
-  display: flex;
-  align-items: flex-end;
-  flex-direction: column;
-}
-
-.user {
-  font-size: 16px;
-  line-height: 26px;
-  width: max-content;
-  /* Short prompts hug their text; long ones stop at 80% of the column and wrap (never scroll sideways) */
-  max-width: 80%;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  overflow-x: hidden;
-  /* Taller than 8 lines and the bubble scrolls vertically instead of growing */
-  max-height: 228px;
-  overflow-y: auto;
-  border-radius: 24px;
-  padding: 10px 16px;
-  font-family: var(--font-inter);
-  background-color: var(--c-bubble);
-}
-
-.user-chips {
-  gap: 6px;
-  display: flex;
-  flex-wrap: wrap;
-  max-width: 80%;
-  justify-content: flex-end;
-}
-
-.chip {
-  gap: 6px;
-  height: 28px;
-  display: inline-flex;
-  max-width: 220px;
-  padding: 0 10px;
-  font-size: 13px;
-  line-height: 18px;
-  align-items: center;
-  border-radius: 50px;
-  color: var(--ui-muted);
-  border: 1px solid var(--ui-border);
-  background-color: var(--ui-fill);
-  font-family: var(--font-geist-sans);
-}
-
-.chip span {
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-
-/* Messages the model has not taken yet: dimmed, with a line saying when they will be */
 .pending-list {
   gap: 20px;
   display: flex;
@@ -164,7 +113,7 @@
   line-height: 18px;
   text-align: right;
   color: var(--ui-muted);
-  font-family: var(--font-geist-sans);
+  font-family: var(--font-geist-sans), system-ui, sans-serif;
 }
 
 /* ---------- Assistant ---------- */
@@ -173,7 +122,7 @@
   margin-top: 24px;
   font-size: 16px;
   line-height: 26px;
-  font-family: var(--font-inter);
+  font-family: var(--font-inter), system-ui, sans-serif;
   /* Long URLs and identifiers wrap, but table columns keep their natural minimum width (`anywhere` would shrink them to one letter) */
   overflow-wrap: break-word;
 }
@@ -184,6 +133,20 @@
 
 .assistant + .assistant {
   margin-top: 16px;
+}
+
+/* Waiting for the first token */
+.typing {
+  gap: 5px;
+  height: 26px;
+  display: flex;
+  align-items: center;
+}
+
+.turn + .turn,
+.turn + .pending-list,
+.turn + .typing {
+  margin-top: 32px;
 }
 
 /* ---------- Thinking (ported from the reference harness) ---------- */
@@ -292,12 +255,108 @@
   font-family: var(--font-geist-sans);
 }
 
-/* Waiting for the first token */
-.typing {
-  gap: 5px;
-  height: 26px;
+.user-row {
   display: flex;
+  justify-content: flex-end;
+}
+
+.user-col {
+  gap: 6px;
+  display: flex;
+  max-width: 80%;
+  align-items: flex-end;
+  flex-direction: column;
+}
+
+.user {
+  font-size: 16px;
+  line-height: 26px;
+  width: max-content;
+  /* Short prompts hug their text; long ones stop at the column cap (80% via .user-col) and wrap (never scroll sideways) */
+  max-width: 100%;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  overflow-x: hidden;
+  /* Taller than 8 lines and the bubble scrolls vertically instead of growing */
+  max-height: 228px;
+  overflow-y: auto;
+  border-radius: 24px;
+  padding: 10px 16px;
+  font-family: var(--font-inter), system-ui, sans-serif;
+  background-color: var(--c-bubble);
+}
+
+.user-chips {
+  gap: 6px;
+  display: flex;
+  flex-wrap: wrap;
+  max-width: 100%;
+  justify-content: flex-end;
+}
+
+.chip {
+  gap: 6px;
+  height: 28px;
+  display: inline-flex;
+  max-width: 220px;
+  padding: 0 10px;
+  font-size: 13px;
+  line-height: 18px;
   align-items: center;
+  border-radius: 50px;
+  color: var(--ui-muted);
+  border: 1px solid var(--ui-border);
+  background-color: var(--ui-fill);
+  font-family: var(--font-geist-sans), system-ui, sans-serif;
+}
+
+.chip span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+/* Subtle skeleton when switching conversations before the SSE snapshot lands */
+.chat-loading {
+  gap: 24px;
+  display: flex;
+  flex-direction: column;
+  animation: fade-in 0.18s ease;
+}
+
+.chat-loading-user {
+  width: min(260px, 65%);
+  height: 44px;
+  margin-left: auto;
+  border-radius: 24px;
+  background-color: var(--c-bubble);
+  animation: tool-pulse 1.4s ease-in-out infinite;
+}
+
+.chat-loading-lines {
+  gap: 10px;
+  display: flex;
+  flex-direction: column;
+}
+
+.chat-loading-lines i {
+  height: 14px;
+  display: block;
+  border-radius: 7px;
+  background-color: var(--ui-fill);
+  animation: tool-pulse 1.4s ease-in-out infinite;
+}
+
+.chat-loading-lines i:nth-child(1) {
+  width: 88%;
+}
+
+.chat-loading-lines i:nth-child(2) {
+  width: 72%;
+}
+
+.chat-loading-lines i:nth-child(3) {
+  width: 54%;
 }
 
 .typing i {
@@ -328,8 +387,11 @@
   }
 }
 
-/* The blinking caret at the end of text that is still arriving */
-.md.streaming > :last-child::after {
+/* The blinking caret at the end of text that is still arriving (kept inline even inside lists, blockquotes, and code blocks) */
+.md.streaming > :is(p, h1, h2, h3, h4):last-child::after,
+.md.streaming > :is(ul, ol):last-child > li:last-child::after,
+.md.streaming > blockquote:last-child > :last-child::after,
+.md.streaming > .code-block:last-child pre code::after {
   content: "";
   width: 8px;
   height: 8px;
@@ -383,13 +445,22 @@
   border-radius: 50px;
   color: var(--ui-muted);
   background: none;
-  font-family: var(--font-geist-sans);
+  font-family: var(--font-geist-sans), system-ui, sans-serif;
+  transition:
+    color 0.12s ease,
+    background-color 0.12s ease,
+    box-shadow 0.12s ease;
 }
 
 .tool-button:hover,
 .tool-button:focus-visible {
+  outline: none;
   color: var(--c-text);
   background-color: var(--ui-fill);
+}
+
+.tool-button:focus-visible {
+  box-shadow: 0 0 0 2px var(--c-focus-ring);
 }
 
 .reply-meta {
@@ -545,6 +616,10 @@
   font-size: 12px;
 }
 
+.code-block code {
+  font: inherit;
+}
+
 .code-block pre {
   margin: 0;
   padding: 14px 16px;
@@ -553,11 +628,7 @@
   line-height: 22px;
   tab-size: 2;
   background-color: var(--c-surface);
-  font-family: var(--font-geist-mono, monospace);
-}
-
-.code-block code {
-  font: inherit;
+  font-family: var(--font-geist-mono), monospace;
 }
 
 .table-wrap {
@@ -593,15 +664,9 @@
 
 .empty {
   gap: 10px;
+  flex: 1;
+  min-height: 0;
   display: flex;
-  /* The blank chat has nothing to scroll under the prompt box's fade, so (see `.messages-scroll.blank`) its scroll area keeps no room for the fade and none above: this block is as tall
-     as what is left, from the card's top edge to the top of the prompt box, and centres its content in it. Equal space above and below, at any window size; a window too short for the
-     content simply scrolls. The 24px keeps the content off the edges when that happens. */
-  min-height: calc(
-    var(--stage-h) -
-    var(--input-clearance, 300px) +
-    var(--input-fade, 120px)
-  );
   padding: 24px 0;
   text-align: center;
   align-items: center;
@@ -621,6 +686,14 @@
   font-family: var(--font-display);
 }
 
+.empty p {
+  margin: 0;
+  font-size: 16px;
+  line-height: 26px;
+  color: var(--ui-muted);
+  font-family: var(--font-geist-sans), system-ui, sans-serif;
+}
+
 .empty h1 {
   margin: 0;
   font-size: 28px;
@@ -628,14 +701,6 @@
   line-height: 36px;
   letter-spacing: -0.3px;
   font-family: var(--font-display);
-}
-
-.empty p {
-  margin: 0;
-  font-size: 16px;
-  line-height: 26px;
-  color: var(--ui-muted);
-  font-family: var(--font-geist-sans);
 }
 
 /* Starting points: one line each, no box, every line centred under the heading (the title, then what it is for, quietly). The tint on the one you point at hugs its own line. */
@@ -699,26 +764,23 @@
   }
 }
 
-@keyframes rise {
-  from {
-    opacity: 0;
-    transform: translateY(8px);
-  }
-}
-
-/* A banner for problems that block everything (the key is missing) */
 .banner {
   gap: 10px;
   display: flex;
   padding: 12px 16px;
   font-size: 14px;
   line-height: 22px;
-  margin-bottom: 24px;
+  margin: 24px 0 0;
   align-items: flex-start;
   border-radius: 16px;
   border: 1px solid var(--c-warn);
   background-color: color-mix(in srgb, var(--c-warn) 8%, transparent);
-  font-family: var(--font-geist-sans);
+  font-family: var(--font-geist-sans), system-ui, sans-serif;
+}
+
+.banner code {
+  font-size: 13px;
+  font-family: var(--font-geist-mono), monospace;
 }
 
 .banner svg {
@@ -727,16 +789,11 @@
   color: var(--c-warn);
 }
 
-.banner code {
-  font-size: 13px;
-  font-family: var(--font-geist-mono, monospace);
-}
-
 /* ---------- Jump to the newest message ---------- */
 
 .jump-latest {
   left: 50%;
-  z-index: 120;
+  z-index: 80;
   width: 36px;
   height: 36px;
   display: flex;
@@ -755,10 +812,19 @@
     0 2px 6px rgba(0, 0, 0, 0.05),
     0 8px 20px rgba(0, 0, 0, 0.06);
   animation: rise 0.2s ease-out;
+  transition:
+    background-color 0.15s ease,
+    box-shadow 0.15s ease;
 }
 
-.jump-latest:hover {
+.jump-latest:hover,
+.jump-latest:focus-visible {
+  outline: none;
   background-color: var(--ui-fill);
+}
+
+.jump-latest:focus-visible {
+  box-shadow: 0 0 0 2px var(--c-focus-ring);
 }
 
 .sr-only {
@@ -783,16 +849,23 @@
   .empty,
   .jump-latest,
   .typing i,
-  .md.streaming > :last-child::after {
+  .chat-loading,
+  .chat-loading-user,
+  .chat-loading-lines i,
+  .md.streaming > :is(p, h1, h2, h3, h4):last-child::after,
+  .md.streaming > :is(ul, ol):last-child > li:last-child::after,
+  .md.streaming > blockquote:last-child > :last-child::after,
+  .md.streaming > .code-block:last-child pre code::after {
     animation: none;
   }
 }
 
 /* ---------- Math (KaTeX) ---------- */
 
-/* KaTeX draws a little larger than the text around it; this keeps formulas level with it */
+/* soft line breaks are kept in paragraphs (see .md p); a formula must never wrap at them */
 .md .katex {
   font-size: 1.05em;
+  white-space: nowrap;
 }
 
 /* A wide equation scrolls inside its own line instead of pushing the page sideways */
@@ -814,11 +887,6 @@
 .md .katex-display::-webkit-scrollbar-thumb {
   border-radius: 999px;
   background-color: var(--c-thumb);
-}
-
-/* soft line breaks are kept in paragraphs (see .md p); a formula must never wrap at them */
-.md .katex {
-  white-space: nowrap;
 }
 
 /* A formula KaTeX could not read: its source, in the error color, still copyable */
@@ -910,23 +978,13 @@
   animation: tool-pulse 1.2s ease-in-out infinite;
 }
 
-@keyframes tool-pulse {
-  0%,
-  100% {
-    opacity: 1;
-  }
-  50% {
-    opacity: 0.45;
-  }
-}
-
 /* A block inside an opened row (the helpers of a research): the same block, a little less round */
 .tool-calls.nested {
   margin: 0;
   border-radius: 12px;
 }
 
-/* How much an agent has done so far, quiet and on the right of its line; a narrow window has no room for it */
+/* How much an agent has done so far, quiet and on the right of its line; hidden only on the narrowest viewports */
 .agent-counts {
   flex-shrink: 0;
   font-size: 13px;
@@ -935,7 +993,7 @@
   font-variant-numeric: tabular-nums;
 }
 
-@media (max-width: 640px) {
+@media (max-width: 440px) {
   .agent-counts {
     display: none;
   }
@@ -956,7 +1014,7 @@
   font-weight: 500;
   letter-spacing: 0.02em;
   color: var(--ui-muted);
-  font-family: var(--font-geist-sans);
+  font-family: var(--font-geist-sans), system-ui, sans-serif;
 }
 
 .tool-label:first-child {
@@ -975,7 +1033,7 @@
   font-size: 13px;
   line-height: 20px;
   background-color: var(--ui-fill);
-  font-family: var(--font-geist-mono);
+  font-family: var(--font-geist-mono), monospace;
 }
 
 /* Prose (a research brief, its report) folds at the edge instead */
@@ -989,7 +1047,7 @@
   font-size: 14px;
   color: var(--c-text);
   text-underline-offset: 3px;
-  font-family: var(--font-geist-sans);
+  font-family: var(--font-geist-sans), system-ui, sans-serif;
 }
 
 /* Small spinners inside the research box */

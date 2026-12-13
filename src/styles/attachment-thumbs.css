@@ -1,0 +1,190 @@
+/* The pictures of a message: a right-aligned row of 50 x 50 tiles above the bubble, 8px apart. The picture fills its
+   tile (cropped from the centre, never stretched); a click opens the big view below. */
+.attachment-thumbs {
+  gap: 8px;
+  display: flex;
+  flex-wrap: wrap;
+  margin-bottom: 8px;
+  justify-content: flex-end;
+}
+
+.attachment-thumb {
+  flex: none;
+  width: 50px;
+  height: 50px;
+  padding: 0;
+  display: flex;
+  cursor: zoom-in;
+  overflow: hidden;
+  border-radius: 10px;
+  align-items: center;
+  box-sizing: border-box;
+  color: var(--ui-muted);
+  justify-content: center;
+  background-color: var(--ui-fill);
+  border: 1px solid var(--ui-border);
+  transition: opacity 0.15s ease;
+}
+
+.attachment-thumb:hover {
+  opacity: 0.85;
+}
+
+.attachment-thumb:focus-visible {
+  outline: 2px solid var(--ui-muted);
+  outline-offset: 2px;
+}
+
+.attachment-thumb img {
+  width: 100%;
+  height: 100%;
+  display: block;
+  object-fit: cover;
+  user-select: none;
+}
+
+/* ---------- Big view: a modal dialog over a dimmed page, the same in both themes ---------- */
+
+.lightbox {
+  inset: 0;
+  margin: 0;
+  padding: 0;
+  border: none;
+  width: 100vw;
+  height: 100vh;
+  color: #fff;
+  max-width: none;
+  max-height: none;
+  overflow: hidden;
+  position: fixed;
+  background: transparent;
+  font-family: var(--font-geist-sans), system-ui, sans-serif;
+}
+
+.lightbox[open] {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.lightbox::backdrop {
+  background-color: rgba(0, 0, 0, 0.78);
+}
+
+.lightbox-stage {
+  max-width: 92vw;
+  max-height: 84vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.lightbox-stage.zoomed {
+  display: block;
+  overflow: auto;
+  max-width: 96vw;
+  max-height: 90vh;
+}
+
+.lightbox-zoom {
+  margin: auto;
+  padding: 0;
+  border: none;
+  display: block;
+  cursor: zoom-in;
+  background: none;
+  line-height: 0;
+}
+
+.lightbox-stage.zoomed .lightbox-zoom {
+  cursor: zoom-out;
+}
+
+.lightbox-zoom img {
+  --fit: min(
+    92vw,
+    calc(84vh * var(--nw, 1) / var(--nh, 1)),
+    calc(var(--nw, 1) * 3px)
+  );
+  height: auto;
+  display: block;
+  max-width: none;
+  border-radius: 8px;
+  width: calc(var(--fit) * var(--z, 1));
+  aspect-ratio: var(--nw, 1) / var(--nh, 1);
+}
+
+.lightbox-broken {
+  gap: 10px;
+  display: flex;
+  font-size: 14px;
+  align-items: center;
+  flex-direction: column;
+  color: rgba(255, 255, 255, 0.7);
+}
+
+.lightbox-bar {
+  top: 16px;
+  left: 72px;
+  right: 72px;
+  display: flex;
+  position: absolute;
+  justify-content: center;
+  pointer-events: none;
+}
+
+.lightbox-caption {
+  max-width: 100%;
+  overflow: hidden;
+  font-size: 14px;
+  line-height: 20px;
+  padding: 8px 14px;
+  border-radius: 50px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  background-color: rgba(30, 30, 30, 0.85);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+}
+
+.lightbox-close,
+.lightbox-nav {
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  color: #fff;
+  display: flex;
+  cursor: pointer;
+  position: absolute;
+  border-radius: 50%;
+  align-items: center;
+  justify-content: center;
+  background-color: rgba(30, 30, 30, 0.85);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  transition: background-color 0.15s ease;
+}
+
+.lightbox-close {
+  top: 16px;
+  right: 24px;
+}
+
+.lightbox-nav {
+  top: 50%;
+  transform: translateY(-50%);
+}
+
+.lightbox-nav.prev {
+  left: 24px;
+}
+
+.lightbox-nav.next {
+  right: 24px;
+}
+
+.lightbox-close:hover,
+.lightbox-nav:hover,
+.lightbox-close:focus-visible,
+.lightbox-nav:focus-visible {
+  outline: none;
+  background-color: rgba(70, 70, 70, 0.95);
+}

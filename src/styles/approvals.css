@@ -1,12 +1,12 @@
 /* The question a tool asks before it changes something: inside the tool's row, so it is read next to what it is about. Ported from the reference harness's approval card. */
 
 .approval {
-  padding: 12px;
+  padding: 12px 14px;
   border-radius: 12px;
   color: var(--c-text);
   background-color: var(--c-surface);
-  border: 1px solid var(--ui-muted);
-  font-family: var(--font-geist-sans);
+  border: 1px solid color-mix(in srgb, var(--c-warn) 45%, var(--ui-border));
+  font-family: var(--font-geist-sans), system-ui, sans-serif;
 }
 
 .approval-head {
@@ -29,6 +29,12 @@
 }
 
 .approval-who {
+  margin: 2px 0 0 28px;
+  font-size: 13px;
+  color: var(--ui-muted);
+}
+
+.approval-note {
   margin: 2px 0 0 28px;
   font-size: 13px;
   color: var(--ui-muted);
@@ -57,15 +63,11 @@
 }
 
 .approval-detail .del {
-  color: #d14343;
+  color: var(--c-error);
 }
 
 :root[data-theme="dark"] .approval-detail .add {
   color: #4cc774;
-}
-
-:root[data-theme="dark"] .approval-detail .del {
-  color: #ef6b6b;
 }
 
 .approval-actions {
@@ -84,13 +86,20 @@
   color: var(--c-text);
   background-color: var(--c-surface);
   border: 1px solid var(--ui-border);
-  font-family: var(--font-geist-sans);
-  transition: background-color 0.15s ease;
+  font-family: var(--font-geist-sans), system-ui, sans-serif;
+  transition:
+    background-color 0.15s ease,
+    opacity 0.15s ease,
+    box-shadow 0.15s ease;
 }
 
-.approval-actions button:hover:not(:disabled),
 .approval-actions button:focus-visible {
   outline: none;
+  background-color: var(--ui-fill);
+  box-shadow: 0 0 0 2px var(--c-focus-ring);
+}
+
+.approval-actions button:hover:where(:not(:disabled)) {
   background-color: var(--ui-fill);
 }
 
@@ -100,8 +109,15 @@
   background-color: var(--c-text);
 }
 
-.approval-actions button.approve:hover:not(:disabled),
 .approval-actions button.approve:focus-visible {
+  opacity: 0.9;
+  background-color: var(--c-text);
+  box-shadow:
+    0 0 0 2px var(--c-bg),
+    0 0 0 4px var(--c-text);
+}
+
+.approval-actions button.approve:hover:where(:not(:disabled)) {
   opacity: 0.85;
   background-color: var(--c-text);
 }

@@ -2,7 +2,10 @@
 
 /** `manual`: every change asks. `accept-edits`: edits to files go ahead; anything that deletes, and anything else risky, still asks. */
 export type ApprovalMode = "manual" | "accept-edits";
-/** `yes`: this once. `always`: this and every later call of the same tool in this chat. `no`: not this. */
+/**
+ * `yes`: this once. `always`: for an edit, every later call of the same tool in this chat; for a command that offers it (`ApprovalInfo.remember`), this exact command from now on in this
+ * project. `no`: not this.
+ */
 export type Decision = "yes" | "no" | "always";
 /** `edit` changes a file; `delete` removes something (cannot be undone, so even auto-accept asks); `command` runs a program. */
 export type ApprovalKind = "edit" | "delete" | "command";
@@ -10,7 +13,7 @@ export type ApprovalKind = "edit" | "delete" | "command";
 /** One question waiting for the person, as the page shows it. */
 export interface ApprovalInfo {
   id: string;
-  /** The tool that asks (`write_file`, `edit_file`, `move_path`, `delete_path`). */
+  /** The tool that asks (`write_file`, `edit_file`, `bash`). */
   tool: string;
   kind: ApprovalKind;
   /** The tool call it belongs to: the question is drawn inside that call's row. */
@@ -21,6 +24,10 @@ export interface ApprovalInfo {
   title: string;
   /** A preview: a diff (lines starting with `+ ` and `- `), or a description. */
   detail?: string;
+  /** Why it asks, when that is not obvious (a command that is not on the allow-list: "`npm` is not on the list of commands that run without asking"). */
+  note?: string;
+  /** Present when "Always allow" can teach the allow-list: the exact command that would be remembered. */
+  remember?: string;
   at: number;
 }
 

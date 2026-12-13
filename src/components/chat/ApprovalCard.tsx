@@ -8,8 +8,9 @@ import "@/styles/approvals.css";
 import { useChat } from "./ChatProvider";
 
 /**
- * A tool is about to change something and asks first: what it will do, a preview (a diff for an edit), and Allow / Always allow / Deny. Shown inside the row of the tool call it belongs to.
- * "Always allow" is for edits; a delete always asks (so it is not offered). Whatever is answered, the question disappears when the server says it is settled.
+ * A tool is about to change something and asks first: what it will do, a preview (a diff for an edit, the command for a command), and Allow / Always allow / Deny. Shown inside the row of
+ * the tool call it belongs to. "Always allow" is for an edit (this kind of change, in this chat) and for a command that can be taught to the allow-list (that exact command, in this
+ * project, from now on); a delete always asks (so it is not offered). Whatever is answered, the question disappears when the server says it is settled.
  */
 const ApprovalCard = ({ approval }: { approval: ApprovalInfo }) => {
   const { answerApproval } = useChat();
@@ -31,6 +32,7 @@ const ApprovalCard = ({ approval }: { approval: ApprovalInfo }) => {
         {approval.by && approval.by !== "subq" ? `${approval.by} · ` : ""}
         Waiting for your approval
       </div>
+      {approval.note && <div className="approval-note">{approval.note}</div>}
       {lines.length > 0 && lines[0] !== "" && (
         <pre className={`approval-detail${command ? " command" : ""}`}>
           {lines.map((line, i) => (
@@ -60,7 +62,7 @@ const ApprovalCard = ({ approval }: { approval: ApprovalInfo }) => {
         >
           Allow
         </button>
-        {approval.kind !== "delete" && (
+        {approval.kind === "edit" && (
           <button
             type="button"
             disabled={busy}
@@ -68,6 +70,16 @@ const ApprovalCard = ({ approval }: { approval: ApprovalInfo }) => {
             title="Do not ask again for this kind of change in this chat"
           >
             Always allow “{label}”
+          </button>
+        )}
+        {approval.kind === "command" && approval.remember && (
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => decide("always")}
+            title={`From now on this exact command runs without asking in this project: ${approval.remember}`}
+          >
+            Always allow this command
           </button>
         )}
         <button type="button" disabled={busy} onClick={() => decide("no")}>

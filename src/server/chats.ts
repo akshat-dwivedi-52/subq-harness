@@ -7,6 +7,7 @@ import { loadSessionDir, sessionDirFor } from "agent-accelerator";
 import { cleanTitle, isConversationId, titleFrom } from "@/lib/chats";
 import type { AttachmentInfo, ChatSummary } from "@/lib/protocol";
 import { historyToChat } from "./history";
+import { writeJsonAtomic } from "./json-store";
 import { researchFile } from "./research-log";
 import { HOME_DIR } from "./subq";
 
@@ -103,12 +104,7 @@ export function createChatStore(home: string) {
   }
 
   function write(index: Index): void {
-    fs.mkdirSync(indexDir, { recursive: true, mode: 0o700 });
-    const tmp = `${indexFile}.${process.pid}.tmp`;
-    fs.writeFileSync(tmp, `${JSON.stringify(index, null, 2)}\n`, {
-      mode: 0o600,
-    });
-    fs.renameSync(tmp, indexFile);
+    writeJsonAtomic(indexFile, index, true);
   }
 
   // The last time anything was saved in the chat's folder (the SDK appends to the journal at every step).

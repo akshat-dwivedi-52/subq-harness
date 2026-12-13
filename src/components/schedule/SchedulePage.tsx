@@ -129,6 +129,7 @@ const SchedulePage = () => {
           <button
             type="button"
             className="pill-button primary"
+            aria-label="New action"
             disabled={!loaded}
             onClick={() => go("/schedule?new=1")}
           >

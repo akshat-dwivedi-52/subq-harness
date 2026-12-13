@@ -20,9 +20,12 @@
   --c-thumb-hover: #c8c8c8;
   --c-error: #d14343;
   --c-warn: #c98a1b;
-  --ui-border: #f0f0f0;
-  --ui-fill: #f7f7f7;
-  --ui-muted: #8f8f8f;
+  --ui-border: #ebebeb;
+  --ui-fill: #f5f5f5;
+  --ui-muted: #6e6e6e;
+  --c-focus-ring: color-mix(in srgb, var(--c-text) 32%, transparent);
+  --c-shadow-float:
+    0 2px 6px rgba(0, 0, 0, 0.05), 0 12px 32px rgba(0, 0, 0, 0.1);
   color-scheme: light;
 }
 
@@ -46,7 +49,10 @@
   --c-warn: #e0a43a;
   --ui-border: #2a2a2a;
   --ui-fill: #232323;
-  --ui-muted: #8f8f8f;
+  --ui-muted: #969696;
+  --c-focus-ring: color-mix(in srgb, var(--c-text) 38%, transparent);
+  --c-shadow-float:
+    0 2px 8px rgba(0, 0, 0, 0.3), 0 16px 40px rgba(0, 0, 0, 0.45);
   color-scheme: dark;
 }
 
@@ -202,6 +208,30 @@ button {
   transform: translateX(-50%);
 }
 
+/* Shared keyframes used across stylesheets */
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+
+@keyframes tool-pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.45;
+  }
+}
+
 /* ---------- The brand (in the sidebar's head) ---------- */
 
 .brand {
@@ -247,12 +277,20 @@ a.brand:focus-visible {
   color: var(--c-text);
   background-color: var(--c-surface);
   border: 1px solid var(--ui-border);
-  font-family: var(--font-geist-sans);
-  transition: background-color 0.15s ease;
+  font-family: var(--font-geist-sans), system-ui, sans-serif;
+  transition:
+    background-color 0.15s ease,
+    border-color 0.15s ease,
+    box-shadow 0.15s ease;
 }
 
-.pill-button:hover:not(:disabled),
 .pill-button:focus-visible {
+  outline: none;
+  background-color: var(--ui-fill);
+  box-shadow: 0 0 0 2px var(--c-focus-ring);
+}
+
+.pill-button:hover:where(:not(:disabled)) {
   background-color: var(--ui-fill);
 }
 

@@ -39,6 +39,7 @@ import {
 } from "@/lib/subagents";
 import { clipArgs, resultText } from "@/lib/tools";
 import type { Approvals } from "./approvals";
+import { attachmentStore } from "./attachment-store";
 import { chats } from "./chats";
 import { historyToChat } from "./history";
 import {
@@ -122,8 +123,8 @@ export class Conversation {
   /** Replies being written right now, by message id: what a late joiner needs to catch up. */
   private readonly live = new Map<string, LiveReply>();
   private pending: PendingMessage[] = [];
-  /** Ids of steers the model has not taken yet, oldest first (the SDK hands them over in that order). */
-  private steers: string[] = [];
+  /** Pending user steers that have not been injected yet, oldest first (with abort handles for `stop()`). */
+  private steers: { id: string; abort: () => void }[] = [];
   private contextUsed: number | null = null;
   /** For the idle sweeper. */
   lastActive = Date.now();
@@ -157,6 +158,7 @@ export class Conversation {
     this.agent = agent;
     // A wake-up: background sub agents settled while nobody was talking, and the Main Agent answers them by itself. It is a reply of its own, with no question above it.
     this.agent.onWake((stream) => {
+      setTimeout(() => this.pushState(), 0);
       void this.follow(stream, { deliver: "now" });
     });
     approvals?.listen({
@@ -192,6 +194,7 @@ export class Conversation {
       running: this.agent.isBusy,
       research: this.savedResearch(),
       times: messageTimes(this.agent.context.messages, this.agent.runMarks),
+      addImage: attachmentStore.add,
     });
     // A background sub agent's (or research's) call: still at work, or answered since (the saved history has its launch, not its answer).
     for (const message of messages)
@@ -382,8 +385,9 @@ export class Conversation {
         text: message.text,
         attachments: message.attachments,
       });
-      this.steers.push(message.id);
-      this.agent.steer(input.prompt).then(
+      const ac = new AbortController();
+      this.steers.push({ id: message.id, abort: () => ac.abort() });
+      this.agent.steer(input.prompt, { signal: ac.signal }).then(
         (res) => this.steerSettled(message, res.text),
         (err) => this.steerSettled(message, undefined, err),
       );
@@ -396,15 +400,15 @@ export class Conversation {
           attachments: message.attachments,
         });
       else if (!input.retry) this.emit({ t: "user", message });
+      const extraContext =
+        input.research && this.research
+          ? { additionalContext: RESEARCH_ON_CONTEXT }
+          : {};
       let stream: AssistantMessageEventStream;
       try {
         stream = this.agent.stream(
           input.prompt,
-          mode === "ask"
-            ? input.research && this.research
-              ? { additionalContext: RESEARCH_ON_CONTEXT }
-              : {}
-            : { enqueue: mode },
+          mode === "ask" ? extraContext : { enqueue: mode, ...extraContext },
         );
       } catch (err) {
         // Refused before any request (for example the SDK found no key): show it as a failed reply.
@@ -427,6 +431,8 @@ export class Conversation {
   stop(): void {
     // A question nobody will answer now must not keep a tool waiting.
     this.approvals?.declineAll();
+    // Un-injected steers should not start unstreamed runs after Stop is pressed.
+    for (const s of this.steers) s.abort();
     if (this.agent.isBusy) this.agent.interrupt();
     // Stop means stop: the sub agents still working in the background are cancelled too (each settles as stopped).
     for (const parked of this.parked.values())
@@ -472,7 +478,7 @@ export class Conversation {
     text: string | undefined,
     err?: unknown,
   ): void {
-    this.steers = this.steers.filter((id) => id !== message.id);
+    this.steers = this.steers.filter((s) => s.id !== message.id);
     if (!this.removePending(message.id)) return;
     if (err !== undefined && isAbortError(err)) return;
     this.emit({ t: "user", message });
@@ -563,7 +569,7 @@ export class Conversation {
         // The turn that asked for the tools is over; what the model says next is a new reply, below the tools.
         return this.continueReply(id);
       case "steer_injected":
-        return this.steerTaken(id);
+        return this.steerTaken(id, event.injectedPrompt);
       default:
         return undefined;
     }
@@ -940,9 +946,18 @@ export class Conversation {
     return next;
   }
 
-  private steerTaken(currentId: string): string | undefined {
-    const steerId = this.steers.shift();
-    const item = steerId ? this.removePending(steerId) : undefined;
+  private steerTaken(
+    currentId: string,
+    injectedPrompt?: string,
+  ): string | undefined {
+    // Background worker completions inject via steerInto too; ignore them so they never consume a waiting user steer.
+    if (
+      injectedPrompt &&
+      /^\[worker [^\]]+\] (replied|failed):/.test(injectedPrompt)
+    )
+      return undefined;
+    const steer = this.steers.shift();
+    const item = steer ? this.removePending(steer.id) : undefined;
     if (!item) return undefined;
     this.endReply(currentId, { status: "done" });
     this.emit({

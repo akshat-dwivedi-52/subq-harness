@@ -104,7 +104,7 @@ const rehypePlugins: NonNullable<
 > = [
   [
     rehypeKatex,
-    { throwOnError: false, strict: "ignore", errorColor: "#d14343" },
+    { throwOnError: false, strict: "ignore", errorColor: "var(--c-error)" },
   ],
 ];
 

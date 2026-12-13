@@ -30,8 +30,7 @@ const decoder = new TextDecoder("utf-8", { fatal: true });
 
 // Text means: valid UTF-8 with no NUL bytes. Source files, logs, CSV, JSON and so on pass whatever their extension (or the browser's guess at a MIME type) says.
 function asText(bytes: Uint8Array): string | undefined {
-  const head = bytes.subarray(0, 8192);
-  if (head.includes(0)) return undefined;
+  if (bytes.includes(0)) return undefined;
   try {
     return decoder.decode(bytes);
   } catch {
@@ -43,6 +42,7 @@ function asText(bytes: Uint8Array): string | undefined {
 export async function buildPrompt(
   text: string,
   files: File[],
+  addImage?: (part: ContentPart) => string | undefined,
 ): Promise<{ prompt: string | ContentPart[]; attachments: AttachmentInfo[] }> {
   if (files.length === 0) return { prompt: text, attachments: [] };
   if (files.length > LIMITS.maxFiles)
@@ -64,8 +64,18 @@ export async function buildPrompt(
           `"${file.name}" is over the ${LIMITS.maxImageBytes / 1024 / 1024} MB limit for images.`,
           413,
         );
-      parts.push({ type: "image", image: bytes, mimeType: mime });
-      attachments.push({ name: file.name, kind: "image" });
+      const image: ContentPart = {
+        type: "image",
+        image: bytes,
+        mimeType: mime,
+      };
+      const src = addImage?.(image);
+      parts.push(image);
+      attachments.push({
+        name: file.name,
+        kind: "image",
+        ...(src ? { src } : {}),
+      });
       continue;
     }
     const content = asText(bytes);

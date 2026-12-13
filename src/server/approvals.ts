@@ -16,6 +16,10 @@ export interface ApprovalRequest {
   by?: string;
   title: string;
   detail?: string;
+  /** Why it asks, shown with the question. */
+  note?: string;
+  /** What "Always allow" does for this request, when it does anything: `label` is shown, `save` runs when the person chooses it. Never sent to the page as code. */
+  remember?: { label: string; save(): void };
 }
 
 export interface Gate {
@@ -66,7 +70,13 @@ export function createApprovals(mode: ApprovalMode = "manual"): Approvals {
         resolve(decision);
       };
       const onAbort = (): void => settle("no");
-      const info: ApprovalInfo = { id, ...req, at: Date.now() };
+      const { remember, ...shown } = req;
+      const info: ApprovalInfo = {
+        id,
+        ...shown,
+        ...(remember ? { remember: remember.label } : {}),
+        at: Date.now(),
+      };
       waiting.set(id, { ...info, settle });
       if (signal?.aborted) return settle("no");
       signal?.addEventListener("abort", onAbort, { once: true });
@@ -81,11 +91,13 @@ export function createApprovals(mode: ApprovalMode = "manual"): Approvals {
         return Promise.resolve(true);
       const turn = line.then(async () => {
         if (signal?.aborted) return false;
-        // "always" is for edits only: it never makes a delete or a command go unasked
-        if (always.has(req.tool) && req.kind !== "delete") return true;
+        // "always" for an edit is per tool for this chat; for a command it teaches the allow-list that exact command (only when the request offered it); a delete never has one
+        if (always.has(req.tool) && req.kind === "edit") return true;
         const decision = await ask(req, signal);
-        if (decision === "always" && req.kind !== "delete")
-          always.add(req.tool);
+        if (decision === "always") {
+          if (req.kind === "edit") always.add(req.tool);
+          else if (req.kind === "command" && req.remember) req.remember.save();
+        }
         return decision !== "no";
       });
       line = turn.catch(() => undefined);

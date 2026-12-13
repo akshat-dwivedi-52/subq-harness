@@ -316,14 +316,20 @@ describe("createResearchTracker", () => {
     });
   });
 
-  test("reset starts the helper numbering again", () => {
+  test("reset starts the helper numbering again and clears launched helpers", () => {
     const { tracker, rows } = tracked();
-    tracker.before(search("a", "x"), helper("one"));
+    tracker.before(spawn("p1", "do it", "one"), LEAD);
+    tracker.after(
+      spawn("p1", "do it", "one"),
+      { result: { xml: "[worker one-1a2b3c4d] started in background" } },
+      LEAD,
+    );
+    expect(tracker.unsettledHelpers()).toEqual(["one-1a2b3c4d"]);
     tracker.before(search("a2", "x"), helper("two"));
     tracker.reset();
+    expect(tracker.unsettledHelpers()).toEqual([]);
     tracker.before(search("b", "y"), helper("three"));
-    expect(rows.map((r) => r.by)).toEqual([
-      "Sub Agent 1",
+    expect(rows.filter((r) => r.kind === "search").map((r) => r.by)).toEqual([
       "Sub Agent 2",
       "Sub Agent 1",
     ]);

@@ -15,6 +15,7 @@ import type {
 } from "@/lib/protocol";
 import { groupReplies } from "@/lib/reply-groups";
 import ApprovalCard from "./ApprovalCard";
+import AttachmentThumbs, { type Thumb } from "./AttachmentThumbs";
 import { useChat } from "./ChatProvider";
 import EmptyState from "./EmptyState";
 import Reply from "./Reply";
@@ -43,14 +44,24 @@ const UserRow = ({
   message,
 }: {
   message: Pick<UserMessage, "text" | "attachments">;
-}) => (
-  <div className="user-row">
-    {message.attachments.length > 0 && (
-      <Chips attachments={message.attachments} />
-    )}
-    {message.text && <div className="user">{message.text}</div>}
-  </div>
-);
+}) => {
+  // Pictures the screen can fetch are tiles above the bubble; every other attachment stays a name chip under it.
+  const thumbs: Thumb[] = message.attachments.flatMap((a) =>
+    a.kind === "image" && a.src ? [{ name: a.name, src: a.src }] : [],
+  );
+  const chips = message.attachments.filter(
+    (a) => !(a.kind === "image" && a.src),
+  );
+  return (
+    <div className="user-row">
+      <div className="user-col">
+        {thumbs.length > 0 && <AttachmentThumbs thumbs={thumbs} />}
+        {message.text && <div className="user">{message.text}</div>}
+        {chips.length > 0 && <Chips attachments={chips} />}
+      </div>
+    </div>
+  );
+};
 
 // A user message and the replies that follow it (more than one when a steer split a reply).
 interface Turn {
@@ -112,12 +123,15 @@ const Messages = () => {
     const el = scroller.current;
     if (!el) return;
     follow.current = true;
+    setAway(false);
     el.scrollTo({ top: el.scrollHeight, behavior });
   };
 
-  // Opening a conversation (first load, a new chat) starts at its end.
+  // Opening a conversation (first load, a new chat) starts fresh at its end with the jump button hidden.
   // biome-ignore lint/correctness/useExhaustiveDependencies: the ids are the trigger, not inputs
   useLayoutEffect(() => {
+    follow.current = true;
+    setAway(false);
     if (ready) jump("instant");
   }, [ready, conversationId]);
 
@@ -132,13 +146,20 @@ const Messages = () => {
   useLayoutEffect(() => {
     const el = scroller.current;
     if (!el) return;
-    if (messages.length === 0 && pending.length === 0) el.scrollTop = 0;
-    else if (follow.current) el.scrollTop = el.scrollHeight;
+    if (messages.length === 0 && pending.length === 0) {
+      el.scrollTop = 0;
+      setAway(false);
+    } else if (follow.current) el.scrollTop = el.scrollHeight;
   });
 
   const onScroll = () => {
     const el = scroller.current;
     if (!el) return;
+    if (messages.length === 0 && pending.length === 0) {
+      follow.current = true;
+      setAway(false);
+      return;
+    }
     const gap = el.scrollHeight - el.scrollTop - el.clientHeight;
     follow.current = gap < 96;
     setAway(gap > 240);
@@ -154,6 +175,8 @@ const Messages = () => {
 
   // Nothing to show yet: the blank chat (its scroll area is laid out differently, see `.messages-scroll.blank`).
   const blank = ready && turns.length === 0 && pending.length === 0;
+  const loading = !ready && turns.length === 0;
+  const lastReplyId = messages.findLast((m) => m.role === "assistant")?.id;
 
   return (
     <>
@@ -169,6 +192,22 @@ const Messages = () => {
               <div>
                 SubQ's API key is missing. Add <code>SUBQ_API_KEY</code> to{" "}
                 <code>.env</code>, then restart the server.
+              </div>
+            </div>
+          )}
+
+          {loading && (
+            <div
+              className="chat-loading"
+              role="status"
+              aria-busy="true"
+              aria-label="Loading conversation"
+            >
+              <div className="chat-loading-user" />
+              <div className="chat-loading-lines">
+                <i />
+                <i />
+                <i />
               </div>
             </div>
           )}
@@ -192,6 +231,7 @@ const Messages = () => {
                   reply={reply}
                   more={more}
                   joined={joined}
+                  canRetry={reply.id === lastReplyId && !busy}
                 />
               ))}
             </section>
@@ -222,7 +262,7 @@ const Messages = () => {
         </div>
       </div>
 
-      {away && (
+      {away && (turns.length > 0 || pending.length > 0) && (
         <button
           type="button"
           className="jump-latest"

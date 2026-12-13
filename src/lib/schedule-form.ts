@@ -261,10 +261,10 @@ const sameTools = (a: string[], b: string[]): boolean =>
 export function formsEqual(a: ActionForm, b: ActionForm): boolean {
   return (
     a.id === b.id &&
-    a.name === b.name &&
-    a.role === b.role &&
-    a.instructions === b.instructions &&
-    a.task === b.task &&
+    a.name.trim() === b.name.trim() &&
+    a.role.trim() === b.role.trim() &&
+    a.instructions.trim() === b.instructions.trim() &&
+    a.task.trim() === b.task.trim() &&
     sameTools(a.tools, b.tools) &&
     a.deliverDate === b.deliverDate &&
     a.deliverTime === b.deliverTime &&
@@ -272,7 +272,7 @@ export function formsEqual(a: ActionForm, b: ActionForm): boolean {
     a.repeat === b.repeat &&
     spanString(a.every) === spanString(b.every) &&
     a.retries === b.retries &&
-    a.limitMinutes === b.limitMinutes &&
+    a.limitMinutes.trim() === b.limitMinutes.trim() &&
     a.onMissed === b.onMissed
   );
 }
@@ -451,19 +451,19 @@ export function buildPatch(
   const schedule: NonNullable<ScheduledPatch["scheduled_action"]> = {};
   const changed: string[] = [];
 
-  if (form.name.trim() !== base.name) {
+  if (form.name.trim() !== base.name.trim()) {
     schedule.name = form.name.trim();
     changed.push("name");
   }
-  if (form.role.trim() !== base.role) {
+  if (form.role.trim() !== base.role.trim()) {
     patch.role = form.role.trim();
     changed.push("role");
   }
-  if (form.instructions.trim() !== base.instructions) {
+  if (form.instructions.trim() !== base.instructions.trim()) {
     patch.instructions = form.instructions.trim();
     changed.push("system prompt");
   }
-  if (form.task.trim() !== base.task) {
+  if (form.task.trim() !== base.task.trim()) {
     patch.task = form.task.trim();
     changed.push("task");
   }

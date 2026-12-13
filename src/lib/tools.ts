@@ -180,7 +180,8 @@ const LABELS: Record<string, { name: string; icon: ToolIcon }> = {
   subagents: { name: "Sub Agent", icon: "tool" },
 };
 
-// What each file tool is called in a row.
+// What each file tool is called in a row. The app's tools are now `read_file`, `write_file` and `edit_file` (listing, searching, moving and deleting go through `bash`); the other four
+// stay here so a chat saved while they existed still draws its rows.
 export const FILE_LABELS: Record<string, string> = {
   list_files: "List files",
   read_file: "Read file",
@@ -265,11 +266,13 @@ export function describeTool(call: ToolCallInfo): ToolSummary {
         ? line("Start", named(call.args.name))
         : command === "message"
           ? line("Ask", named(call.args.id))
-          : command === "close"
-            ? line("Close", named(call.args.id))
-            : command === "list"
-              ? "List sub agents"
-              : summarizeArgs(call.args);
+          : command === "steer"
+            ? line("Steer", named(call.args.id))
+            : command === "close"
+              ? line("Close", named(call.args.id))
+              : command === "list"
+                ? "List sub agents"
+                : summarizeArgs(call.args);
     return { name: "Sub Agent", icon: "tool", query };
   }
 

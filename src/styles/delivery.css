@@ -68,13 +68,13 @@
 }
 
 /* Pressing it gives a little; pointing at it does not move or resample the text */
+.island-shell:active {
+  transform: scale(0.97);
+}
+
 .island-shell:hover,
 .island-shell:focus-within {
   padding-right: 0;
-}
-
-.island-shell:active {
-  transform: scale(0.97);
 }
 
 .island-link {
@@ -164,11 +164,6 @@
 }
 
 /* Dismissing: a small × that opens up beside the text only when the capsule is pointed at or focused, so at rest there is nothing but the one line */
-.island-shell:hover .island-more,
-.island-shell:focus-within .island-more {
-  grid-template-columns: 1fr;
-}
-
 .island-more-inner {
   display: flex;
   align-items: center;
@@ -191,6 +186,20 @@
   transition: background-color 0.15s ease;
 }
 
+.island-shell:hover .island-more,
+.island-shell:focus-within .island-more {
+  grid-template-columns: 1fr;
+}
+
+@media (hover: none) {
+  .island-shell {
+    padding-right: 0;
+  }
+  .island-more {
+    grid-template-columns: 1fr;
+  }
+}
+
 .island-close:hover {
   color: #fff;
   background-color: rgba(255, 255, 255, 0.2);
@@ -203,13 +212,6 @@
   }
   35% {
     opacity: 1;
-  }
-}
-
-/* A narrow window has no room beside the top bar's buttons: the island sits just under them */
-@media (max-width: 700px) {
-  .delivery-pills {
-    padding-top: 60px;
   }
 }
 

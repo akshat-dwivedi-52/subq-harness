@@ -6,15 +6,15 @@ import { useChat } from "./ChatProvider";
 // Starting points that work with plain chat today. They fill the prompt box (nothing is sent), so the person can change them first.
 const SUGGESTIONS = [
   {
-    title: "Explain a concept",
-    hint: "How sub-quadratic attention differs from dense attention",
-    prompt:
-      "Explain how sub-quadratic attention differs from standard dense attention, with a small worked example.",
-  },
-  {
     title: "Review my code",
     hint: "Find bugs and risky spots in a snippet or a file",
     prompt: "Review this code for bugs, edge cases and anything risky:\n\n",
+  },
+  {
+    title: "Digest a long document",
+    hint: "Attach a file and ask for the key points",
+    prompt:
+      "Summarize the attached document: key points, decisions, open questions.",
   },
   {
     title: "Plan a project",
@@ -23,10 +23,10 @@ const SUGGESTIONS = [
       "Help me plan a project. My goal is: \n\nGive me milestones, the main risks, and what to do in the first week.",
   },
   {
-    title: "Digest a long document",
-    hint: "Attach a file and ask for the key points",
+    title: "Explain a concept",
+    hint: "How sub-quadratic attention differs from dense attention",
     prompt:
-      "Summarize the attached document: key points, decisions, open questions.",
+      "Explain how sub-quadratic attention differs from standard dense attention, with a small worked example.",
   },
 ] as const;
 

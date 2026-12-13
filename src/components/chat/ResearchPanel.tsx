@@ -1,6 +1,5 @@
 "use client";
 
-import { Bot, Telescope } from "lucide-react";
 import { useEffect, useState } from "react";
 import { duration } from "@/lib/format";
 import type {
@@ -15,6 +14,7 @@ import {
   stepsStatus,
 } from "@/lib/research-groups";
 import "@/styles/research.css";
+import AgentIcon from "./AgentIcon";
 import { AgentRow } from "./AgentRow";
 
 // Seconds that tick while the research runs, so the clock moves without the server saying anything.
@@ -39,7 +39,7 @@ const HelperRow = ({
   <AgentRow
     live={live}
     name={agentLabel(group.worker)}
-    icon={Bot}
+    icon={AgentIcon}
     query={group.spawn?.label ?? ""}
     task={group.spawn?.task}
     reply={group.spawn?.text}
@@ -115,7 +115,7 @@ const ResearchPanel = ({
           {(lead.length > 0 || leadLive) && (
             <AgentRow
               name="Research Agent"
-              icon={Telescope}
+              icon={AgentIcon}
               query=""
               steps={lead}
               // while it is writing it is going, even between two steps

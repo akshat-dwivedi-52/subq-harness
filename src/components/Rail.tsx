@@ -15,7 +15,9 @@ import ThemeToggle from "./ThemeToggle";
  */
 const Rail = () => {
   const { startChat } = useStartChat();
-  const onSchedule = usePathname().startsWith("/schedule");
+  const pathname = usePathname();
+  const onSchedule = pathname.startsWith("/schedule");
+  const onChat = !onSchedule;
   return (
     <nav className="rail" aria-label="Main">
       <div className="rail-group">
@@ -24,6 +26,7 @@ const Rail = () => {
           href="/"
           className="rail-btn"
           aria-label="New chat"
+          aria-current={onChat ? "page" : undefined}
           data-tooltip="New chat"
           onClick={(event) => {
             if (!isPlainClick(event)) return;

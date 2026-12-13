@@ -194,17 +194,28 @@ describe("a chat in a project", () => {
       undefined,
       project(dir),
     );
-    for (const name of [
-      "list_files",
-      "read_file",
-      "search_files",
-      "write_file",
-      "edit_file",
-      "move_path",
-      "delete_path",
+    // four tools: read, write, edit and bash (listing, searching, moving and deleting go through bash)
+    const files = Object.keys(inside.agent.tools).filter((n) =>
+      [
+        "list_files",
+        "read_file",
+        "search_files",
+        "write_file",
+        "edit_file",
+        "move_path",
+        "delete_path",
+        "bash",
+      ].includes(n),
+    );
+    expect(files.sort()).toEqual([
       "bash",
-    ])
-      expect(Object.keys(inside.agent.tools)).toContain(name);
+      "edit_file",
+      "read_file",
+      "write_file",
+    ]);
+    expect(inside.agent.tools.bash?.description).toContain(
+      fs.realpathSync(dir),
+    );
     expect(inside.agent.tools.read_file?.description).toContain(
       fs.realpathSync(dir),
     );
@@ -216,7 +227,7 @@ describe("a chat in a project", () => {
     fs.rmSync(dir, { recursive: true, force: true });
   });
 
-  test("sub agents may be given the tools that look at files, and never the ones that change them", () => {
+  test("sub agents may be given the tool that reads a file, and never one that changes files or runs commands", () => {
     process.env.TINYFISH_API_KEY = "test-key";
     const dir = folder();
     const { agent } = createChatAgent(
@@ -227,9 +238,10 @@ describe("a chat in a project", () => {
       project(dir),
     );
     const pool = Object.keys(agent.dynamicSubagents?.tools ?? {});
-    for (const name of ["list_files", "read_file", "search_files"])
-      expect(pool).toContain(name);
+    expect(pool).toContain("read_file");
     for (const name of [
+      "list_files",
+      "search_files",
       "write_file",
       "edit_file",
       "move_path",

@@ -457,4 +457,105 @@ describe("historyToChat with background sub agents", () => {
     expect(call?.status).toBe("done");
     expect(call?.result).toContain("started in background");
   });
+
+  test("coalesced multi-worker deliveries and re-messaged workers keep distinct answers in order", () => {
+    const multi: Message[] = [
+      { role: "user", content: "Run two workers." },
+      {
+        role: "assistant",
+        content: [
+          {
+            type: "tool_call",
+            id: "w1",
+            name: "subagents",
+            arguments: { command: "spawn", name: "alpha", task: "1" },
+          },
+          {
+            type: "tool_call",
+            id: "w2",
+            name: "subagents",
+            arguments: { command: "spawn", name: "beta", task: "2" },
+          },
+        ],
+      },
+      {
+        role: "tool",
+        content: [
+          {
+            type: "tool_result",
+            id: "w1",
+            result: {
+              xml: "[worker alpha-11111111] started in background (task a).",
+            },
+          },
+          {
+            type: "tool_result",
+            id: "w2",
+            result: {
+              xml: "[worker beta-22222222] started in background (task b).",
+            },
+          },
+        ],
+      } as unknown as Message,
+      {
+        role: "user",
+        content:
+          "[worker alpha-11111111] replied:\nAlpha first.\n\n[worker beta-22222222] failed:\nBeta timed out.",
+      },
+      {
+        role: "assistant",
+        content: [
+          {
+            type: "tool_call",
+            id: "w1-msg",
+            name: "subagents",
+            arguments: {
+              command: "message",
+              id: "alpha-11111111",
+              task: "follow up",
+            },
+          },
+        ],
+      },
+      {
+        role: "tool",
+        content: [
+          {
+            type: "tool_result",
+            id: "w1-msg",
+            result: {
+              xml: "[worker alpha-11111111] started in background (task a2).",
+            },
+          },
+        ],
+      } as unknown as Message,
+      {
+        role: "user",
+        content: "[worker alpha-11111111] replied:\nAlpha second.",
+      },
+      {
+        role: "assistant",
+        content: [{ type: "text", text: "All settled." }],
+      },
+    ];
+    const chat = historyToChat(multi);
+    expect(chat.filter((m) => m.role === "user").map((m) => m.text)).toEqual([
+      "Run two workers.",
+    ]);
+    const calls = chat.flatMap((m) =>
+      m.role === "assistant" ? (m.tools ?? []) : [],
+    );
+    expect(calls.find((c) => c.id === "w1")).toMatchObject({
+      status: "done",
+      result: "Alpha first.",
+    });
+    expect(calls.find((c) => c.id === "w2")).toMatchObject({
+      status: "error",
+      result: "Beta timed out.",
+    });
+    expect(calls.find((c) => c.id === "w1-msg")).toMatchObject({
+      status: "done",
+      result: "Alpha second.",
+    });
+  });
 });

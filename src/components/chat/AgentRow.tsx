@@ -1,7 +1,13 @@
 "use client";
 
-import { type Bot, ChevronRight } from "lucide-react";
-import { useId, useLayoutEffect, useRef, useState } from "react";
+import { ChevronRight } from "lucide-react";
+import {
+  type ComponentType,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { duration } from "@/lib/format";
 import type { ResearchActivity, ResearchLive } from "@/lib/protocol";
 import { stepCounts } from "@/lib/research-groups";
@@ -41,7 +47,10 @@ export const AgentRow = ({
   openWhileRunning,
 }: {
   name: string;
-  icon: typeof Bot;
+  icon: ComponentType<{
+    size?: number;
+    "aria-hidden"?: boolean | "true" | "false";
+  }>;
   query: string;
   task?: string;
   reply?: string;

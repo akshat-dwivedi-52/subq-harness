@@ -1,14 +1,17 @@
 "use client";
 
 import "@/styles/sidebar.css";
-import { Folder, MessageSquare, Plus, Search, Trash2 } from "lucide-react";
+import { Folder, Plus, Search, Trash2, X } from "lucide-react";
 import { usePathname, useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { groupChats } from "@/lib/chats";
 import type { Project } from "@/lib/projects";
 import "@/styles/projects.css";
 import Brand from "../Brand";
+import AgentIcon from "../chat/AgentIcon";
 import { useChat } from "../chat/ChatProvider";
+import { useStartChat } from "../chat/useStartChat";
+import MaskIcon from "../MaskIcon";
 import ChatRow from "./ChatRow";
 import ProjectDialog from "./ProjectDialog";
 import {
@@ -32,6 +35,19 @@ const ProjectRow = ({
   onForget: () => void;
 }) => {
   const [confirming, setConfirming] = useState(false);
+  const selectBtn = useRef<HTMLButtonElement>(null);
+  const keepBtn = useRef<HTMLButtonElement>(null);
+  const returnFocus = useRef(false);
+
+  useEffect(() => {
+    if (confirming) {
+      keepBtn.current?.focus();
+    } else if (returnFocus.current) {
+      returnFocus.current = false;
+      selectBtn.current?.focus();
+    }
+  }, [confirming]);
+
   if (confirming)
     return (
       <li className="proj-confirm">
@@ -41,7 +57,14 @@ const ProjectRow = ({
         <button type="button" className="danger" onClick={onForget}>
           Remove
         </button>
-        <button type="button" onClick={() => setConfirming(false)}>
+        <button
+          ref={keepBtn}
+          type="button"
+          onClick={() => {
+            returnFocus.current = true;
+            setConfirming(false);
+          }}
+        >
           Keep
         </button>
       </li>
@@ -49,14 +72,17 @@ const ProjectRow = ({
   return (
     <li className="proj-row">
       <button
+        ref={selectBtn}
         type="button"
         className="proj-select"
         aria-pressed={selected}
         title={project.path}
         onClick={onSelect}
       >
-        <Folder size={16} aria-hidden="true" />
-        <span>{project.name}</span>
+        <span className="proj-icon" aria-hidden="true">
+          <Folder size={14} strokeWidth={1.75} />
+        </span>
+        <span className="proj-name">{project.name}</span>
       </button>
       <button
         type="button"
@@ -86,6 +112,8 @@ const Sidebar = () => {
   const [adding, setAdding] = useState(false);
   const open = useSidebarOpen();
   const [query, setQuery] = useState("");
+  const searchInput = useRef<HTMLInputElement>(null);
+  const { startChat } = useStartChat();
   const pathname = usePathname();
   const router = useRouter();
   const onSchedule = pathname.startsWith("/schedule");
@@ -129,6 +157,9 @@ const Sidebar = () => {
   };
   // `Date.now()` is read when the list changes, not on every render.
   const groups = groupChats(shown, chatsReady ? Date.now() : 0);
+  const activeProject = projectId
+    ? projects.find((p) => p.id === projectId)
+    : undefined;
 
   return (
     <>
@@ -140,23 +171,60 @@ const Sidebar = () => {
         onClick={() => setSidebarOpen(false)}
       />
       <aside id="sidebar" className="sidebar" aria-label="Chats" inert={!open}>
-        {/* The brand, level with the rail's toggle; it is a link to the blank main page. New chat, Search and Scheduled are in the rail. */}
+        {/* The brand, level with the rail's toggle, with a quick New chat button on the right. */}
         <div className="sidebar-head">
           <Brand onNavigate={leaveOverlay} />
+          <button
+            type="button"
+            className="side-new-chat"
+            aria-label="New chat"
+            title="New chat"
+            onClick={() => {
+              startChat();
+              leaveOverlay();
+            }}
+          >
+            <MaskIcon src="/icons/new-chat.svg" size={16} />
+          </button>
         </div>
 
         <div className="sidebar-actions">
-          <label className="side-search">
-            <Search size={15} strokeWidth={1.75} aria-hidden="true" />
+          <div className="side-search">
+            <Search
+              className="side-search-icon"
+              size={14}
+              strokeWidth={1.85}
+              aria-hidden="true"
+            />
             <input
+              ref={searchInput}
               id="chat-search"
               type="search"
-              placeholder="Search chats"
+              placeholder="Search chats…"
               aria-label="Search chats"
               value={query}
               onChange={(event) => setQuery(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === "Escape" && query) {
+                  event.stopPropagation();
+                  setQuery("");
+                }
+              }}
             />
-          </label>
+            {query && (
+              <button
+                type="button"
+                className="side-search-clear"
+                aria-label="Clear search"
+                onClick={() => {
+                  setQuery("");
+                  searchInput.current?.focus();
+                }}
+              >
+                <X size={13} strokeWidth={2} aria-hidden="true" />
+              </button>
+            )}
+          </div>
         </div>
 
         <section className="side-projects" aria-label="Projects">
@@ -169,7 +237,7 @@ const Sidebar = () => {
               title="Add a project: a folder the agent can work in"
               onClick={() => setAdding(true)}
             >
-              <Plus size={15} strokeWidth={1.75} aria-hidden="true" />
+              <Plus size={14} strokeWidth={2} aria-hidden="true" />
             </button>
           </div>
           <ul>
@@ -178,11 +246,13 @@ const Sidebar = () => {
                 type="button"
                 className="proj-select"
                 aria-pressed={projectId === null}
-                title="Chats that are not in a project: no access to your files"
+                title="Agentic chats outside any project: web, deep research, and sub-agents without local file access"
                 onClick={() => choose(null)}
               >
-                <MessageSquare size={16} aria-hidden="true" />
-                <span>No project</span>
+                <span className="proj-icon" aria-hidden="true">
+                  <AgentIcon size={14} />
+                </span>
+                <span className="proj-name">Agentic Chat</span>
               </button>
             </li>
             {projects.map((project) => (
@@ -196,6 +266,8 @@ const Sidebar = () => {
             ))}
           </ul>
         </section>
+
+        <div className="sidebar-divider" aria-hidden="true" />
 
         <nav className="chat-scroll" aria-label="Saved chats">
           {!chatsReady && (
@@ -239,6 +311,31 @@ const Sidebar = () => {
             </section>
           ))}
         </nav>
+
+        <footer
+          className="sidebar-foot"
+          title={
+            activeProject
+              ? `Working in ${activeProject.path}`
+              : "Agentic chats outside any project have no local file or shell access"
+          }
+        >
+          <span className="sidebar-scope">
+            {activeProject ? (
+              <Folder size={13} strokeWidth={1.75} aria-hidden="true" />
+            ) : (
+              <AgentIcon size={13} />
+            )}
+            <span>
+              {activeProject ? activeProject.name : "Agentic Chat · Sandboxed"}
+            </span>
+          </span>
+          {chatsReady && (
+            <span className="sidebar-count">
+              {scoped.length} {scoped.length === 1 ? "chat" : "chats"}
+            </span>
+          )}
+        </footer>
       </aside>
       {adding && <ProjectDialog onClose={() => setAdding(false)} />}
     </>

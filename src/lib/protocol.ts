@@ -29,6 +29,8 @@ export interface ContextMeter {
 export interface AttachmentInfo {
   name: string;
   kind: "image" | "text";
+  /** Path to fetch the picture (`/api/attachment/<id>`), when registered on the server. */
+  src?: string;
 }
 
 export interface UserMessage {

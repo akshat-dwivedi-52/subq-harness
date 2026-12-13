@@ -20,6 +20,7 @@ const ProjectDialog = ({ onClose }: { onClose: () => void }) => {
   const [busy, setBusy] = useState(false);
   const here = useRef<string | undefined>(undefined);
   const input = useRef<HTMLInputElement>(null);
+  const dialog = useRef<HTMLDivElement>(null);
 
   const go = useCallback(
     async (target?: string) => {
@@ -50,10 +51,39 @@ const ProjectDialog = ({ onClose }: { onClose: () => void }) => {
   useEffect(() => {
     void go(here.current);
   }, [go]);
-  useEffect(() => input.current?.focus(), []);
+  useEffect(() => {
+    const previous =
+      document.activeElement instanceof HTMLElement
+        ? document.activeElement
+        : null;
+    input.current?.focus();
+    return () => {
+      previous?.focus();
+    };
+  }, []);
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onClose();
+      if (event.key === "Escape") {
+        event.preventDefault();
+        onClose();
+        return;
+      }
+      if (event.key !== "Tab" || !dialog.current) return;
+      const focusable = Array.from(
+        dialog.current.querySelectorAll<HTMLElement>(
+          'button:not(:disabled), input:not(:disabled), [tabindex]:not([tabindex="-1"])',
+        ),
+      );
+      if (focusable.length === 0) return;
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault();
+        last?.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first?.focus();
+      }
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
@@ -82,6 +112,7 @@ const ProjectDialog = ({ onClose }: { onClose: () => void }) => {
         onClick={onClose}
       />
       <div
+        ref={dialog}
         className="proj-dialog"
         role="dialog"
         aria-modal="true"

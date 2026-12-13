@@ -35,7 +35,7 @@ export interface RemoteFetchOptions {
   lookup?: (host: string) => Promise<string[]>;
 }
 
-// True for the private, loopback, link-local, CGNAT and "this network" IPv4 ranges.
+// True for the private, loopback, link-local, CGNAT, benchmarking, multicast, reserved and "this network" IPv4 ranges.
 function ipv4Private(a: number, b: number): boolean {
   return (
     a === 0 ||
@@ -44,7 +44,9 @@ function ipv4Private(a: number, b: number): boolean {
     (a === 100 && b >= 64 && b <= 127) ||
     (a === 169 && b === 254) ||
     (a === 172 && b >= 16 && b <= 31) ||
-    (a === 192 && b === 168)
+    (a === 192 && b === 168) ||
+    (a === 198 && (b === 18 || b === 19)) ||
+    a >= 224
   );
 }
 

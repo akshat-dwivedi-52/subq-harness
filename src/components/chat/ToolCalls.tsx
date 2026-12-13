@@ -1,7 +1,6 @@
 "use client";
 
 import {
-  Bot,
   ChevronRight,
   Clock8,
   FileText,
@@ -14,11 +13,11 @@ import {
 import Link from "next/link";
 import { useId, useState } from "react";
 import { duration } from "@/lib/format";
-import type { ToolCallInfo } from "@/lib/protocol";
 import type { ToolItem } from "@/lib/reply-groups";
 import { RESEARCH_TOOL } from "@/lib/research";
 import { drivenAgent } from "@/lib/subagents";
 import { describeTool, statusWord, type ToolIcon } from "@/lib/tools";
+import AgentIcon from "./AgentIcon";
 import { AgentRow } from "./AgentRow";
 import ApprovalCard from "./ApprovalCard";
 import { useChat } from "./ChatProvider";
@@ -175,7 +174,7 @@ const SubAgentRow = ({ call, research, live }: ToolItem) => {
   return (
     <AgentRow
       name={name}
-      icon={Bot}
+      icon={AgentIcon}
       query={query}
       task={task}
       reply={result?.replace(WORKER_HEADER, "")}

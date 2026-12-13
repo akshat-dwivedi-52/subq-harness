@@ -8,6 +8,7 @@ import {
   SUBAGENTS_TOOL,
   type SubAgentTracker,
 } from "@/lib/subagents";
+import { allowlist } from "./allowlist";
 import { denyAll, type Gate } from "./approvals";
 import { createFileTools } from "./files";
 import { helperSetup } from "./helpers";
@@ -56,7 +57,12 @@ export function createChatAgent(
     try {
       files = {
         ...createFileTools(project.path, { name: project.name, gate }),
-        ...createShellTool(project.path, gate, project.name),
+        ...createShellTool(
+          project.path,
+          gate,
+          project.name,
+          allowlist.forProject(project.id),
+        ),
       };
       look = createFileTools(project.path, {
         name: project.name,

@@ -463,6 +463,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
     }
   }, []);
   const chatsRef = useRef<ChatSummary[]>([]);
+  const projectList = useProjects();
 
   const newChat = useCallback(() => {
     const id = newId();
@@ -473,13 +474,21 @@ export function ChatProvider({ children }: { children: ReactNode }) {
   const openChat = useCallback(
     (id: string) => {
       if (openId.current === id || !isConversationId(id)) return;
-      // A saved chat belongs to the project it was started in: opening it moves the selection there.
+      // A saved chat belongs to the project it was started in (unless that project was removed, in which case it lives under "No project").
       const saved = chatsRef.current.find((c) => c.id === id);
-      if (saved) chooseProject(saved.projectId);
+      if (saved) {
+        const nextProject =
+          saved.projectId &&
+          (!projectList.ready ||
+            projectList.projects.some((p) => p.id === saved.projectId))
+            ? saved.projectId
+            : null;
+        chooseProject(nextProject);
+      }
       remember(id);
       dispatch({ t: "open", conversationId: id });
     },
-    [chooseProject],
+    [chooseProject, projectList.ready, projectList.projects],
   );
 
   // A chat was deleted: if it is the open one (here, or from another tab), move on to a blank chat. Both paths can arrive; only the first one finds it still open.
@@ -497,7 +506,6 @@ export function ChatProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     chatsRef.current = list.chats;
   }, [list.chats]);
-  const projectList = useProjects();
 
   // A new tab or a reload: the remembered project, unless the remembered chat is a saved one (it names its own).
   useEffect(() => {
@@ -514,10 +522,23 @@ export function ChatProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!list.ready || !conversationId) return;
     const saved = list.chats.find((c) => c.id === conversationId);
-    if (saved && saved.projectId !== projectRef.current)
-      chooseProject(saved.projectId);
-  }, [list.ready, list.chats, conversationId, chooseProject]);
-  // A selected project that no longer exists (removed in another tab): back to plain chats, in a blank chat.
+    if (!saved) return;
+    const targetProject =
+      saved.projectId &&
+      (!projectList.ready ||
+        projectList.projects.some((p) => p.id === saved.projectId))
+        ? saved.projectId
+        : null;
+    if (targetProject !== projectRef.current) chooseProject(targetProject);
+  }, [
+    list.ready,
+    list.chats,
+    conversationId,
+    chooseProject,
+    projectList.ready,
+    projectList.projects,
+  ]);
+  // A selected project that no longer exists (removed in another tab): back to plain chats; reset to a blank chat only if the open one was unsaved.
   useEffect(() => {
     if (
       projectList.ready &&
@@ -525,48 +546,54 @@ export function ChatProvider({ children }: { children: ReactNode }) {
       !projectList.projects.some((p) => p.id === projectId)
     ) {
       chooseProject(null);
-      newChat();
+      const saved = list.chats.find((c) => c.id === openId.current);
+      if (!saved) newChat();
     }
   }, [
     projectList.ready,
     projectList.projects,
     projectId,
+    list.chats,
     chooseProject,
     newChat,
   ]);
 
   const answerApproval = useCallback(
     async (id: string, decision: Decision): Promise<void> => {
-      if (!conversationId) return;
+      const targetId = conversationId;
+      if (!targetId) return;
       try {
         await fetch("/api/chat/approval", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ conversationId, id, decision }),
+          body: JSON.stringify({ conversationId: targetId, id, decision }),
         });
       } catch {
-        dispatch({
-          t: "error",
-          message: "Could not reach the server. Is it still running?",
-        });
+        if (openId.current === targetId)
+          dispatch({
+            t: "error",
+            message: "Could not reach the server. Is it still running?",
+          });
       }
     },
     [conversationId],
   );
   const setApprovalMode = useCallback(
     async (mode: ApprovalMode): Promise<void> => {
-      if (!conversationId) return;
+      const targetId = conversationId;
+      if (!targetId) return;
       try {
         await fetch("/api/chat/mode", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ conversationId, mode }),
+          body: JSON.stringify({ conversationId: targetId, mode }),
         });
       } catch {
-        dispatch({
-          t: "error",
-          message: "Could not reach the server. Is it still running?",
-        });
+        if (openId.current === targetId)
+          dispatch({
+            t: "error",
+            message: "Could not reach the server. Is it still running?",
+          });
       }
     },
     [conversationId],
@@ -678,9 +705,10 @@ export function ChatProvider({ children }: { children: ReactNode }) {
       mode?: SendMode,
       options?: { research?: boolean },
     ): Promise<boolean> => {
-      if (!conversationId) return false;
+      const targetId = conversationId;
+      if (!targetId) return false;
       const form = new FormData();
-      form.set("conversationId", conversationId);
+      form.set("conversationId", targetId);
       if (projectRef.current) form.set("projectId", projectRef.current);
       form.set("text", text);
       if (mode) form.set("mode", mode);
@@ -688,6 +716,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
       for (const file of files) form.append("files", file);
       try {
         const res = await fetch("/api/chat", { method: "POST", body: form });
+        if (openId.current !== targetId) return res.ok;
         if (!res.ok) {
           const body = (await res.json().catch(() => null)) as {
             error?: string;
@@ -702,10 +731,11 @@ export function ChatProvider({ children }: { children: ReactNode }) {
         refreshSoon(); // the first message creates the chat: it appears in the sidebar now
         return true;
       } catch {
-        dispatch({
-          t: "error",
-          message: "Could not reach the server. Is it still running?",
-        });
+        if (openId.current === targetId)
+          dispatch({
+            t: "error",
+            message: "Could not reach the server. Is it still running?",
+          });
         return false;
       }
     },
@@ -713,14 +743,16 @@ export function ChatProvider({ children }: { children: ReactNode }) {
   );
 
   const stop = useCallback(() => {
-    if (!conversationId) return;
+    const targetId = conversationId;
+    if (!targetId) return;
     void fetch("/api/chat/stop", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ conversationId }),
-    }).catch(() =>
-      dispatch({ t: "error", message: "Could not reach the server." }),
-    );
+      body: JSON.stringify({ conversationId: targetId }),
+    }).catch(() => {
+      if (openId.current === targetId)
+        dispatch({ t: "error", message: "Could not reach the server." });
+    });
   }, [conversationId]);
 
   const prefill = useCallback(
@@ -734,13 +766,14 @@ export function ChatProvider({ children }: { children: ReactNode }) {
 
   const retry = useCallback(
     async (replyId: string) => {
-      if (!conversationId) return;
-      dispatch({ t: "dismiss", id: replyId });
+      const targetId = conversationId;
+      if (!targetId) return;
       const form = new FormData();
-      form.set("conversationId", conversationId);
+      form.set("conversationId", targetId);
       form.set("retry", "1");
       try {
         const res = await fetch("/api/chat", { method: "POST", body: form });
+        if (openId.current !== targetId) return;
         if (!res.ok) {
           const body = (await res.json().catch(() => null)) as {
             error?: string;
@@ -749,12 +782,15 @@ export function ChatProvider({ children }: { children: ReactNode }) {
             t: "error",
             message: body?.error ?? `The server answered ${res.status}.`,
           });
+          return;
         }
+        dispatch({ t: "dismiss", id: replyId });
       } catch {
-        dispatch({
-          t: "error",
-          message: "Could not reach the server. Is it still running?",
-        });
+        if (openId.current === targetId)
+          dispatch({
+            t: "error",
+            message: "Could not reach the server. Is it still running?",
+          });
       }
     },
     [conversationId],

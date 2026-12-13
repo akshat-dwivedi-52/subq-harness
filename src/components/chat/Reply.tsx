@@ -1,12 +1,6 @@
 "use client";
 
-import {
-  ChevronRight,
-  CircleAlert,
-  Lock,
-  RotateCcw,
-  Square,
-} from "lucide-react";
+import { CircleAlert, RotateCcw, Square } from "lucide-react";
 import { duration } from "@/lib/format";
 import type { AssistantMessage } from "@/lib/protocol";
 import { toolItems } from "@/lib/reply-groups";
@@ -31,10 +25,12 @@ const Reply = ({
   reply,
   more = [],
   joined = false,
+  canRetry = false,
 }: {
   reply: AssistantMessage;
   more?: readonly AssistantMessage[];
   joined?: boolean;
+  canRetry?: boolean;
 }) => {
   const { retry } = useChat();
   const streaming = reply.status === "streaming";
@@ -105,14 +101,16 @@ const Reply = ({
         <div className="notice error" role="alert">
           <CircleAlert size={16} strokeWidth={1.75} />
           <span>{reply.error ?? "Something went wrong."}</span>
-          <button
-            type="button"
-            className="tool-button"
-            onClick={() => retry(reply.id)}
-          >
-            <RotateCcw size={13} strokeWidth={1.75} />
-            Retry
-          </button>
+          {canRetry && (
+            <button
+              type="button"
+              className="tool-button"
+              onClick={() => retry(reply.id)}
+            >
+              <RotateCcw size={13} strokeWidth={1.75} />
+              Retry
+            </button>
+          )}
         </div>
       )}
 

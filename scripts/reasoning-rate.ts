@@ -61,7 +61,7 @@ if (project)
     { text: "Run ls in this project and show me the output." },
     { text: "Run the tests for this project." },
   );
-const SAMPLES = 6;
+const SAMPLES = Number(process.env.SAMPLES) || 6;
 
 async function sample(
   message: string,
@@ -106,7 +106,11 @@ async function sample(
 
 let opaque = 0;
 let total = 0;
-for (const { text: message, research } of MESSAGES) {
+// ONLY="sub agents" measures just the messages that contain that text; SAMPLES=12 takes more samples of each.
+const only = process.env.ONLY?.toLowerCase();
+for (const { text: message, research } of MESSAGES.filter(
+  (m) => !only || m.text.toLowerCase().includes(only),
+)) {
   const results = await Promise.all(
     Array.from({ length: SAMPLES }, () =>
       sample(message, research).catch(() => "none" as const),

@@ -4,6 +4,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { type Browse, PROJECT_NAME_MAX, type Project } from "@/lib/projects";
+import { writeJsonAtomic } from "./json-store";
 import { HOME_DIR } from "./subq";
 
 interface Index {
@@ -69,10 +70,7 @@ export function createProjectStore(home: string) {
   }
 
   function write(index: Index): void {
-    fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
-    const tmp = `${file}.${process.pid}.tmp`;
-    fs.writeFileSync(tmp, `${JSON.stringify(index)}\n`, { mode: 0o600 });
-    fs.renameSync(tmp, file);
+    writeJsonAtomic(file, index);
   }
 
   const list = (): Project[] =>

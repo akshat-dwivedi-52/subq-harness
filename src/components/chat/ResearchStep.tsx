@@ -28,7 +28,7 @@ const Link = ({ url, children }: { url: string; children: React.ReactNode }) =>
       {children}
     </a>
   ) : (
-    <>{children}</>
+    children
   );
 
 /** What a search found: each hit with its title (a link), where it is from and what the search said about it. */

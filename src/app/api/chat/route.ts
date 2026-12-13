@@ -1,4 +1,5 @@
 import { BUSY_MODES, LIMITS, type SendMode } from "@/lib/protocol";
+import { attachmentStore } from "@/server/attachment-store";
 import { AttachmentError, buildPrompt } from "@/server/attachments";
 import { fail, refuseCrossSite } from "@/server/guard";
 import { RETRY_NOTE } from "@/server/history";
@@ -63,7 +64,11 @@ export async function POST(request: Request) {
       : undefined;
 
   try {
-    const { prompt, attachments } = await buildPrompt(text, files);
+    const { prompt, attachments } = await buildPrompt(
+      text,
+      files,
+      attachmentStore.add,
+    );
     const used = getConversation(
       conversationId,
       typeof form.get("projectId") === "string"

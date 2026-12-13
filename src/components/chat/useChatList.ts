@@ -93,6 +93,7 @@ export function useChatList({ leaveChat, reportError }: Options) {
 
   const pin = useCallback(
     (id: string, pinned: boolean) => {
+      latest.current += 1;
       setChats((list) =>
         list.map((chat) =>
           chat.id === id
@@ -107,6 +108,7 @@ export function useChatList({ leaveChat, reportError }: Options) {
 
   const rename = useCallback(
     (id: string, title: string) => {
+      latest.current += 1;
       setChats((list) =>
         list.map((chat) => (chat.id === id ? { ...chat, title } : chat)),
       );
@@ -117,6 +119,7 @@ export function useChatList({ leaveChat, reportError }: Options) {
 
   const remove = useCallback(
     async (id: string): Promise<boolean> => {
+      latest.current += 1;
       try {
         const res = await fetch(`/api/chats/${encodeURIComponent(id)}`, {
           method: "DELETE",
@@ -129,6 +132,7 @@ export function useChatList({ leaveChat, reportError }: Options) {
         reportError("Could not reach the server.");
         return false;
       }
+      latest.current += 1;
       setChats((list) => list.filter((chat) => chat.id !== id));
       leaveChat(id);
       return true;

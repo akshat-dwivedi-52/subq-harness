@@ -13,8 +13,32 @@ import { launchedWorker } from "@/lib/subagents";
 import { clipArgs, resultText } from "@/lib/tools";
 import type { MessageTimes } from "./timings";
 
-// A sub agent's answer as the SDK keeps it in the history: "[worker <id>] replied: <text>" (or "failed: <why>"). Not something the person said.
-const DELIVERED = /^\[worker ([^\]]+)\] (replied|failed):\s*([\s\S]*)$/;
+// Sub agent answers as the SDK keeps them in history: one or more "[worker <id>] replied: <text>" (or "failed: <why>") blocks separated by blank lines.
+const WORKER_START = /^\[worker ([^\]]+)\] (replied|failed):/;
+const WORKER_BLOCK =
+  /(?:^|\n\n)\[worker ([^\]]+)\] (replied|failed):\s*([\s\S]*?)(?=\n\n\[worker [^\]]+\] (?:replied|failed):|$)/g;
+
+function parseDeliveries(
+  text: string,
+): { worker: string; status: "done" | "error" | "stopped"; text: string }[] {
+  if (!WORKER_START.test(text)) return [];
+  const list: {
+    worker: string;
+    status: "done" | "error" | "stopped";
+    text: string;
+  }[] = [];
+  for (const match of text.matchAll(WORKER_BLOCK)) {
+    const [, worker = "", kind = "replied", body = ""] = match;
+    const status =
+      kind === "replied"
+        ? "done"
+        : /cancel|stopp/i.test(body)
+          ? "stopped"
+          : "error";
+    list.push({ worker, status, text: body });
+  }
+  return list;
+}
 
 import { ATTACHED_FILE } from "./attachments";
 
@@ -28,8 +52,11 @@ const TOOL_ABORTED = "Tool execution aborted";
 export const RETRY_NOTE =
   "[retry] Your previous attempt to answer my last message failed. Please answer it now.";
 
-// One user message: the typed text, and a chip per attached file instead of the file's whole content.
-function userParts(content: Message["content"]): {
+// One user message: the typed text, and a chip or thumbnail per attached file instead of the file's whole content.
+function userParts(
+  content: Message["content"],
+  addImage?: (part: ContentPart) => string | undefined,
+): {
   text: string;
   attachments: AttachmentInfo[];
 } {
@@ -38,8 +65,14 @@ function userParts(content: Message["content"]): {
   const texts: string[] = [];
   for (const part of content as ContentPart[]) {
     if (part.type === "text") texts.push(part.text);
-    else if (part.type === "image")
-      attachments.push({ name: "image", kind: "image" });
+    else if (part.type === "image") {
+      const src = addImage?.(part);
+      attachments.push({
+        name: "image",
+        kind: "image",
+        ...(src ? { src } : {}),
+      });
+    }
   }
   return split(texts.join("\n"), attachments);
 }
@@ -63,6 +96,8 @@ export interface HistoryOptions {
   research?: Readonly<Record<string, readonly ResearchActivity[]>>;
   /** How long each turn, tool call and run took (see timings.ts): put on the replies and calls, so a chat opened again shows the times it showed live. */
   times?: MessageTimes;
+  /** Registers an image part and returns the `/api/attachment/<id>` path the browser fetches it from. */
+  addImage?: (part: ContentPart) => string | undefined;
 }
 
 /**
@@ -78,25 +113,25 @@ export function historyToChat(
   const calls = new Map<string, ToolCallInfo>();
   // The sub agents a call started in the background, by call: their answers come back later, as messages of their own (below).
   const launches = new Map<string, string>();
-  // Those answers, by sub agent id: the SDK keeps each one as a user message ("[worker <id>] replied: ...").
+  // Those answers, by sub agent id (in arrival order): the SDK keeps each one as a user message ("[worker <id>] replied: ...").
   const deliveries = new Map<
     string,
-    { status: "done" | "error" | "stopped"; text: string }
+    { status: "done" | "error" | "stopped"; text: string }[]
   >();
   messages.forEach((message, index) => {
     if (message.role === "user") {
-      const { text, attachments } = userParts(message.content);
+      const { text, attachments } = userParts(
+        message.content,
+        options.addImage,
+      );
       if (text === RETRY_NOTE) return;
-      const delivered = DELIVERED.exec(text);
-      if (delivered) {
-        const [, worker, kind, body] = delivered;
-        const status =
-          kind === "replied"
-            ? "done"
-            : /cancel|stopp/i.test(body ?? "")
-              ? "stopped"
-              : "error";
-        deliveries.set(worker ?? "", { status, text: body ?? "" });
+      const delivered = parseDeliveries(text);
+      if (delivered.length > 0) {
+        for (const item of delivered) {
+          const list = deliveries.get(item.worker) ?? [];
+          list.push({ status: item.status, text: item.text });
+          deliveries.set(item.worker, list);
+        }
         return;
       }
       out.push({ role: "user", id: `h${index}`, text, attachments });
@@ -174,11 +209,13 @@ export function historyToChat(
       }
   // A sub agent's answer is its call's result (a sub agent still at work, with no answer yet, stays running).
   for (const [callId, worker] of launches) {
-    const answer = deliveries.get(worker);
+    const answer = deliveries.get(worker)?.shift();
     const call = calls.get(callId);
     if (answer && call) {
       call.status = answer.status;
       call.result = answer.text;
+      // Launch duration (~2ms) is not the worker's run time; live `subagent_done` omits durationMs too.
+      delete call.durationMs;
     }
   }
   return out;

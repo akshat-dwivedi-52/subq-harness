@@ -17,7 +17,8 @@ const MENU_WIDTH = 220;
 const MENU_HEIGHT = 156;
 
 interface MenuSpot {
-  top: number;
+  top?: number;
+  bottom?: number;
   left: number;
 }
 
@@ -36,10 +37,12 @@ const ChatRow = ({
   const [confirming, setConfirming] = useState(false);
   const [editing, setEditing] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const openButton = useRef<HTMLButtonElement>(null);
   const menuButton = useRef<HTMLButtonElement>(null);
   const menu = useRef<HTMLDivElement>(null);
   // Enter and the blur that follows it must not both save.
   const editDone = useRef(false);
+  const refocusRowAfterEdit = useRef(false);
 
   const closeMenu = useCallback((refocus = false) => {
     setSpot(null);
@@ -51,10 +54,11 @@ const ChatRow = ({
     const button = menuButton.current;
     if (!button) return;
     const r = button.getBoundingClientRect();
-    // Under the dots, right edges aligned; above them when there is no room below. The menu is placed in the page (a portal), so the sidebar's scrolling never clips it.
+    // Under the dots, right edges aligned; anchored above them when there is no room below so taller confirm views stay above the bottom edge.
     const below = r.bottom + 6 + MENU_HEIGHT <= window.innerHeight;
     setSpot({
-      top: below ? r.bottom + 6 : Math.max(8, r.top - 6 - MENU_HEIGHT),
+      top: below ? r.bottom + 6 : undefined,
+      bottom: below ? undefined : Math.max(8, window.innerHeight - r.top + 6),
       left: Math.max(
         8,
         Math.min(r.right - MENU_WIDTH, window.innerWidth - MENU_WIDTH - 8),
@@ -107,9 +111,17 @@ const ChatRow = ({
     items[(next + items.length) % items.length]?.focus();
   };
 
-  const commitRename = (value: string) => {
+  useEffect(() => {
+    if (!editing && refocusRowAfterEdit.current) {
+      refocusRowAfterEdit.current = false;
+      openButton.current?.focus();
+    }
+  }, [editing]);
+
+  const commitRename = (value: string, refocus = false) => {
     if (editDone.current) return;
     editDone.current = true;
+    refocusRowAfterEdit.current = refocus;
     setEditing(false);
     const title = cleanTitle(value);
     if (title && title !== chat.title) void renameChat(chat.id, title);
@@ -128,9 +140,11 @@ const ChatRow = ({
           onFocus={(event) => event.currentTarget.select()}
           onBlur={(event) => commitRename(event.currentTarget.value)}
           onKeyDown={(event) => {
-            if (event.key === "Enter") commitRename(event.currentTarget.value);
+            if (event.key === "Enter")
+              commitRename(event.currentTarget.value, true);
             if (event.key === "Escape") {
               editDone.current = true;
+              refocusRowAfterEdit.current = true;
               setEditing(false);
             }
           }}
@@ -141,12 +155,21 @@ const ChatRow = ({
   return (
     <li className={`chat-row${spot ? " menu-open" : ""}`}>
       <button
+        ref={openButton}
         type="button"
         className="chat-open"
         aria-current={active ? "page" : undefined}
         title={chat.title}
         onClick={() => onOpen(chat.id)}
       >
+        {chat.pinned && (
+          <Pin
+            className="chat-pin"
+            size={12}
+            strokeWidth={1.85}
+            aria-hidden="true"
+          />
+        )}
         <span className="chat-title">{chat.title}</span>
       </button>
       {chat.busy && (
@@ -166,13 +189,17 @@ const ChatRow = ({
 
       {spot &&
         createPortal(
-          // biome-ignore lint/a11y/noStaticElementInteractions: arrow-key navigation between the menu's own buttons
           <div
             ref={menu}
             className="chat-menu"
             role="menu"
             aria-label={`Options for ${chat.title}`}
-            style={{ top: spot.top, left: spot.left, width: MENU_WIDTH }}
+            style={{
+              top: spot.top,
+              bottom: spot.bottom,
+              left: spot.left,
+              width: MENU_WIDTH,
+            }}
             onKeyDown={onMenuKey}
           >
             {confirming ? (

@@ -50,17 +50,16 @@
   margin: 48px 0;
   text-align: center;
   color: var(--ui-muted);
-  font-family: var(--font-geist-sans);
+  font-family: var(--font-geist-sans), system-ui, sans-serif;
 }
 
 .sched {
-  color-scheme: light;
   margin: 0 auto;
   font-size: 14px;
   line-height: 22px;
   color: var(--c-text);
   width: min(1120px, calc(100% - 48px));
-  font-family: var(--font-geist-sans);
+  font-family: var(--font-geist-sans), system-ui, sans-serif;
   /* the colour of a state that is going well: a run in progress, a result that came */
   --s-live: #1f9d4a;
 
@@ -114,8 +113,14 @@
     background-color: var(--c-text);
   }
 
-  .pill-button.primary:hover:not(:disabled),
   .pill-button.primary:focus-visible {
+    background-color: color-mix(in srgb, var(--c-text) 86%, var(--c-bg));
+    box-shadow:
+      0 0 0 2px var(--c-bg),
+      0 0 0 4px var(--c-text);
+  }
+
+  .pill-button.primary:hover:where(:not(:disabled)) {
     background-color: color-mix(in srgb, var(--c-text) 86%, var(--c-bg));
   }
 
@@ -173,13 +178,14 @@
       border-color 0.15s ease;
   }
 
-  .btn:hover:not(:disabled) {
-    background-color: var(--ui-fill);
-  }
-
   .btn:focus-visible {
     outline: none;
     border-color: var(--ui-muted);
+    box-shadow: 0 0 0 2px var(--c-focus-ring);
+  }
+
+  .btn:hover:where(:not(:disabled)) {
+    background-color: var(--ui-fill);
   }
 
   .btn:disabled {
@@ -193,7 +199,13 @@
     background-color: var(--c-text);
   }
 
-  .btn.primary:hover:not(:disabled) {
+  .btn.primary:focus-visible {
+    box-shadow:
+      0 0 0 2px var(--c-bg),
+      0 0 0 4px var(--c-text);
+  }
+
+  .btn.primary:hover:where(:not(:disabled)) {
     background-color: color-mix(in srgb, var(--c-text) 86%, var(--c-bg));
   }
 
@@ -203,7 +215,7 @@
     background-color: var(--c-error);
   }
 
-  .btn.danger:hover:not(:disabled) {
+  .btn.danger:hover:where(:not(:disabled)) {
     background-color: color-mix(in srgb, var(--c-error) 88%, #000);
   }
 
@@ -465,8 +477,9 @@
 
     button {
       margin-left: auto;
-      padding: 0;
+      padding: 2px 6px;
       border: none;
+      border-radius: 6px;
       cursor: pointer;
       font-size: 13px;
       font-weight: 500;
@@ -474,6 +487,11 @@
       color: var(--c-text);
       text-underline-offset: 3px;
       text-decoration: underline;
+    }
+
+    button:focus-visible {
+      outline: none;
+      box-shadow: 0 0 0 2px var(--c-focus-ring);
     }
   }
 
@@ -499,11 +517,6 @@
       border-bottom: 1px solid var(--ui-border);
     }
 
-    th:first-child,
-    td:first-child {
-      padding-left: 20px;
-    }
-
     td {
       height: 72px;
       padding: 8px 16px;
@@ -511,8 +524,15 @@
       vertical-align: middle;
     }
 
+    th:first-child,
+    td:first-child {
+      padding-left: 20px;
+    }
+
     tbody tr {
       position: relative;
+      /* Establishes a containing block for .row-link::after in WebKit/Safari where tr { position: relative } alone can leak */
+      transform: translate(0);
       transition: background-color 0.12s ease;
     }
 
@@ -576,12 +596,6 @@
     border-radius: 9px;
   }
 
-  tbody tr:hover .tile,
-  .welcome-ideas a:hover .tile,
-  .welcome-ideas a:focus-visible .tile {
-    color: var(--c-text);
-  }
-
   tr[data-state="running"] .tile {
     color: var(--s-live);
     animation: tile-live 1.8s ease-out infinite;
@@ -597,6 +611,12 @@
 
   tr[data-state="done"] .tile {
     opacity: 0.6;
+  }
+
+  tbody tr:hover .tile,
+  .welcome-ideas a:hover .tile,
+  .welcome-ideas a:focus-visible .tile {
+    color: var(--c-text);
   }
 
   /* The name is the link; its ::after stretches over the whole row, so the row is the click target */
@@ -806,16 +826,16 @@
     border-radius: 16px;
     border: 1px solid var(--ui-border);
 
+    > div + div {
+      border-top: 1px solid var(--ui-border);
+    }
+
     > div {
       gap: 16px;
       display: grid;
       padding: 12px 18px;
       align-items: baseline;
       grid-template-columns: 132px minmax(0, 1fr);
-    }
-
-    > div + div {
-      border-top: 1px solid var(--ui-border);
     }
 
     dt {
@@ -1076,6 +1096,13 @@
     border: none;
     font-variant-numeric: tabular-nums;
     grid-template-columns: minmax(0, 1.6fr) minmax(0, 1.1fr) 0.7fr 0.5fr 0.7fr 0.7fr;
+
+    > * {
+      min-width: 0;
+      overflow: hidden;
+      white-space: nowrap;
+      text-overflow: ellipsis;
+    }
   }
 
   button.run {
@@ -1487,8 +1514,9 @@
 
   .link-button {
     margin: 6px 0 0;
-    padding: 0;
+    padding: 2px 4px;
     border: none;
+    border-radius: 6px;
     cursor: pointer;
     font-size: 13px;
     width: fit-content;
@@ -1503,20 +1531,9 @@
     color: var(--ui-muted);
   }
 
-  /* Settings: one block of rows, closed, each with a one-line summary of what is in it (like the tool rows in a chat) */
-  .sections {
-    overflow: hidden;
-    border-radius: 16px;
-    border: 1px solid var(--ui-border);
-  }
-
-  .sections .disclosure {
-    border: none;
-    border-radius: 0;
-  }
-
-  .sections .disclosure + .disclosure {
-    border-top: 1px solid var(--ui-border);
+  .link-button:focus-visible {
+    outline: none;
+    box-shadow: 0 0 0 2px var(--c-focus-ring);
   }
 
   /* On its own (the new-action form's "More options") it is a block of its own */
@@ -1582,6 +1599,22 @@
     .d-body {
       padding: 18px 18px 22px;
     }
+  }
+
+  /* Settings: one block of rows, closed, each with a one-line summary of what is in it (like the tool rows in a chat) */
+  .sections {
+    overflow: hidden;
+    border-radius: 16px;
+    border: 1px solid var(--ui-border);
+  }
+
+  .sections .disclosure {
+    border: none;
+    border-radius: 0;
+  }
+
+  .sections .disclosure + .disclosure {
+    border-top: 1px solid var(--ui-border);
   }
 
   /* Starter ideas and the empty state */

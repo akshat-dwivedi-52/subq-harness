@@ -3,6 +3,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import type { ResearchActivity } from "@/lib/protocol";
+import { writeJsonAtomic } from "./json-store";
 import { HOME_DIR } from "./subq";
 
 /** The steps of one research, by the id of the `deep-research` tool call that made them. */
@@ -70,11 +71,7 @@ export function createResearchLog(home: string) {
         .map((s) =>
           s.status === "running" ? { ...s, status: "stopped" as const } : s,
         );
-      const file = researchFile(home, chatId);
-      fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
-      const tmp = `${file}.${process.pid}.tmp`;
-      fs.writeFileSync(tmp, `${JSON.stringify(all)}\n`, { mode: 0o600 });
-      fs.renameSync(tmp, file);
+      writeJsonAtomic(researchFile(home, chatId), all);
     } catch (err) {
       console.warn("[subq] could not save the research steps:", err);
     }

@@ -244,6 +244,7 @@ export function createResearchTracker(
     reset() {
       helpers.clear();
       open.clear();
+      launched.clear();
     },
     claimHelper(name) {
       if (helpers.has(key(name))) return false;

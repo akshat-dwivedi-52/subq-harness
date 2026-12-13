@@ -1,9 +1,9 @@
-/* The shell, copied from the reference app (genesis): a slim icon RAIL that is always there, a PANEL (brand, search, the chats) that opens beside it, both lying flat on the shell colour with
-   no border, and the page on a rounded card to their right (.stage in theme.css). The rail's first button is the sidebar toggle, so the same click opens and closes the panel. */
+/* The shell: a slim icon RAIL that is always there, a modern PANEL (brand, quick new chat, search, projects, chats, workspace footer) beside it,
+   and the page on a rounded card to their right (.stage in theme.css). */
 
-/* Dark theme, rail and panel only: a softly dimmed white so it is not glaring on the near-black shell; pure white on hover (the same as in genesis) */
+/* Dark theme, rail and panel only: a softly dimmed white so it is not glaring on the near-black shell; pure white on hover */
 :root[data-theme="dark"] :is(.rail, .sidebar) {
-  --c-text: #cfcfcf;
+  --c-text: #d4d4d4;
 }
 
 /* ---------- The rail ---------- */
@@ -16,17 +16,17 @@
   display: flex;
   position: fixed;
   user-select: none;
-  padding: 8px 0 8px;
+  padding: 10px 0;
   align-items: center;
   flex-direction: column;
   width: var(--rail-w);
   justify-content: space-between;
   background-color: var(--c-shell);
-  font-family: var(--font-geist-sans);
+  font-family: var(--font-geist-sans), system-ui, sans-serif;
 }
 
 .rail-group {
-  gap: 4px;
+  gap: 6px;
   display: flex;
   align-items: center;
   flex-direction: column;
@@ -36,18 +36,21 @@
   width: 36px;
   height: 36px;
   padding: 0;
-  border: none;
+  border: 1px solid transparent;
   display: grid;
   cursor: pointer;
   position: relative;
   place-items: center;
-  border-radius: 8px;
+  border-radius: 10px;
   text-decoration: none;
-  color: var(--c-text);
+  color: var(--ui-muted);
   background-color: transparent;
   transition:
-    color 0.12s ease,
-    background-color 0.12s ease;
+    color 0.15s ease,
+    background-color 0.15s ease,
+    border-color 0.15s ease,
+    box-shadow 0.15s ease,
+    transform 0.1s ease;
 }
 
 .rail-btn:hover,
@@ -58,41 +61,75 @@
 }
 
 .rail-btn:focus-visible {
-  box-shadow: 0 0 0 2px var(--ui-muted);
+  box-shadow: 0 0 0 2px var(--c-focus-ring);
 }
 
-/* The page you are on */
+.rail-btn:active {
+  transform: scale(0.95);
+}
+
+/* The page you are on: elevated card pill matching the stage surface */
 .rail-btn[aria-current="page"] {
   color: var(--c-text-hover);
-  background-color: var(--c-hover-strong);
+  background-color: var(--c-surface);
+  border-color: var(--c-card-line);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
 }
 
-/* A label to the right of the button, after a short pause, so the icons never have to be guessed */
-.rail-btn[data-tooltip]:hover::after,
+:root[data-theme="dark"] .rail-btn[aria-current="page"] {
+  background-color: var(--c-hover-strong);
+  box-shadow: none;
+}
+
+/* A label to the right of the button (hover-capable pointers + keyboard focus only) */
+@media (hover: hover) {
+  .rail-btn[data-tooltip]:hover::after {
+    content: attr(data-tooltip);
+    top: 50%;
+    z-index: 5;
+    left: calc(100% + 10px);
+    position: absolute;
+    padding: 5px 9px;
+    font-size: 12px;
+    font-weight: 500;
+    line-height: 16px;
+    color: var(--c-bg);
+    white-space: nowrap;
+    border-radius: 8px;
+    pointer-events: none;
+    background-color: var(--c-text);
+    transform: translateY(-50%);
+    font-family: var(--font-geist-sans), system-ui, sans-serif;
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
+    animation: rail-tip-in 0.14s cubic-bezier(0.2, 0.8, 0.2, 1) 0.3s both;
+  }
+}
+
 .rail-btn[data-tooltip]:focus-visible::after {
   content: attr(data-tooltip);
   top: 50%;
   z-index: 5;
   left: calc(100% + 10px);
   position: absolute;
-  padding: 4px 8px;
+  padding: 5px 9px;
   font-size: 12px;
   font-weight: 500;
   line-height: 16px;
-  color: #ffffff;
+  color: var(--c-bg);
   white-space: nowrap;
-  border-radius: 6px;
+  border-radius: 8px;
   pointer-events: none;
-  background-color: #2b2b2b;
+  background-color: var(--c-text);
   transform: translateY(-50%);
-  font-family: var(--font-geist-sans);
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.12);
-  animation: rail-tip-in 0.12s ease-out 0.35s both;
+  font-family: var(--font-geist-sans), system-ui, sans-serif;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
+  animation: rail-tip-in 0.14s cubic-bezier(0.2, 0.8, 0.2, 1) 0.3s both;
 }
 
 @keyframes rail-tip-in {
   from {
     opacity: 0;
+    transform: translate(-4px, -50%);
   }
 }
 
@@ -107,10 +144,9 @@
   left: var(--rail-w);
   flex-direction: column;
   width: var(--sidebar-width);
-  /* A hairline on its left edge, between the rail and the panel, as in genesis (.left-sidebar-wrapper). It is a real border, so everything inside starts 1px later: 8px from the line, 8px from the card. */
   border-left: 1px solid var(--c-shell-line);
   background-color: var(--c-shell);
-  font-family: var(--font-geist-sans);
+  font-family: var(--font-geist-sans), system-ui, sans-serif;
   transition:
     transform 0.22s cubic-bezier(0.4, 0, 0.2, 1),
     visibility 0s;
@@ -132,7 +168,7 @@
 @media (max-width: 900px) {
   .sidebar {
     width: min(var(--sidebar-width), calc(100vw - var(--rail-w) - 24px));
-    box-shadow: 0 0 40px rgba(0, 0, 0, 0.12);
+    box-shadow: 0 0 40px rgba(0, 0, 0, 0.14);
   }
 
   :root[data-sidebar="open"] .sidebar-backdrop {
@@ -151,106 +187,181 @@
   }
 }
 
-@keyframes fade-in {
-  from {
-    opacity: 0;
-  }
-}
-
-/* The brand sits in the same 36px row as the rail's toggle (8px down), so they are level. Room under it (12px) before the search box, and under that before the chats. */
+/* Header: brand on the left, compact new-chat action on the right */
 .sidebar-head {
-  height: 56px;
+  height: 52px;
   flex-shrink: 0;
   display: flex;
   align-items: center;
-  padding: 8px 16px 12px 8px;
+  justify-content: space-between;
+  padding: 10px 10px 4px 12px;
 }
 
 .sidebar-head .brand {
-  height: 36px;
-  padding: 0 8px;
+  height: 32px;
+  padding: 0 6px;
 }
 
-.side-icon-button {
-  width: 36px;
-  height: 36px;
-  display: flex;
+.side-new-chat {
+  width: 30px;
+  height: 30px;
   padding: 0;
-  border: none;
+  display: grid;
+  flex-shrink: 0;
   cursor: pointer;
-  align-items: center;
-  border-radius: 50%;
-  justify-content: center;
+  place-items: center;
+  border-radius: 8px;
   color: var(--ui-muted);
   background-color: transparent;
+  border: 1px solid transparent;
   transition:
-    background-color 0.15s ease,
-    color 0.15s ease;
+    color 0.14s ease,
+    background-color 0.14s ease,
+    border-color 0.14s ease,
+    transform 0.1s ease;
 }
 
-.side-icon-button:hover,
-.side-icon-button:focus-visible {
-  color: var(--c-text);
-  background-color: color-mix(in srgb, var(--c-text) 7%, transparent);
+.side-new-chat:hover,
+.side-new-chat:focus-visible {
+  outline: none;
+  color: var(--c-text-hover);
+  background-color: var(--c-surface);
+  border-color: var(--c-card-line);
 }
 
+.side-new-chat:focus-visible {
+  box-shadow: 0 0 0 2px var(--c-focus-ring);
+}
+
+.side-new-chat:active {
+  transform: scale(0.94);
+}
+
+/* Search field: tactile rounded pill-card sitting on the shell */
 .sidebar-actions {
   flex-shrink: 0;
-  padding: 0 8px 18px;
+  padding: 6px 10px 12px;
 }
 
 .side-search {
-  display: block;
+  height: 34px;
+  display: flex;
   position: relative;
+  align-items: center;
+  border-radius: 10px;
+  background-color: var(--c-surface);
+  border: 1px solid var(--c-card-line);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.02);
+  transition:
+    border-color 0.15s ease,
+    box-shadow 0.15s ease;
 }
 
-.side-search svg {
-  top: 50%;
-  left: 7px;
+.side-search:focus-within {
+  border-color: var(--ui-muted);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--c-focus-ring) 45%, transparent);
+}
+
+:root[data-theme="dark"] .side-search {
+  background-color: color-mix(in srgb, var(--c-surface) 88%, var(--c-shell));
+  box-shadow: none;
+}
+
+:root[data-theme="dark"] .side-search:focus-within {
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--c-focus-ring) 45%, transparent);
+}
+
+.side-search-icon {
+  left: 10px;
   position: absolute;
   color: var(--ui-muted);
   pointer-events: none;
-  transform: translateY(-50%);
 }
 
 .side-search input {
   width: 100%;
-  height: 32px;
+  height: 100%;
+  border: none;
   outline: none;
-  font-size: 14px;
+  font-size: 13.5px;
   line-height: 20px;
-  padding: 0 10px 0 30px;
-  border-radius: 8px;
+  padding: 0 30px 0 31px;
+  border-radius: 10px;
   color: var(--c-text);
   background-color: transparent;
-  border: 1px solid var(--c-card-line);
-  font-family: var(--font-geist-sans);
-  transition: border-color 0.15s ease;
+  font-family: var(--font-geist-sans), system-ui, sans-serif;
 }
 
 .side-search input::placeholder {
   color: var(--ui-muted);
 }
 
-.side-search input:focus {
-  border-color: var(--ui-muted);
+.side-search input::-webkit-search-cancel-button {
+  display: none;
 }
 
-/* The list scrolls on its own; slim thumb like the conversation's. The scrollbar's room is always kept, so nothing moves when it appears. */
+.side-search-clear {
+  right: 5px;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: none;
+  display: grid;
+  cursor: pointer;
+  position: absolute;
+  border-radius: 6px;
+  place-items: center;
+  color: var(--ui-muted);
+  background: transparent;
+  transition:
+    color 0.12s ease,
+    background-color 0.12s ease;
+}
+
+.side-search-clear:hover,
+.side-search-clear:focus-visible {
+  outline: none;
+  color: var(--c-text-hover);
+  background-color: var(--c-hover-strong);
+}
+
+/* Crisp hairline between Projects and Saved Chats */
+.sidebar-divider {
+  height: 1px;
+  flex-shrink: 0;
+  margin: 0 12px 4px;
+  background-color: var(--c-shell-line);
+}
+
+/* The list scrolls on its own; soft edge fade keeps rows from hard-clipping */
 .chat-scroll {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
-  padding: 0 0 12px 8px;
+  padding: 6px 4px 16px 10px;
   scrollbar-gutter: stable;
+  -webkit-mask-image: linear-gradient(
+    to bottom,
+    transparent 0,
+    #000 8px,
+    #000 calc(100% - 14px),
+    transparent 100%
+  );
+  mask-image: linear-gradient(
+    to bottom,
+    transparent 0,
+    #000 8px,
+    #000 calc(100% - 14px),
+    transparent 100%
+  );
 }
 
 .chat-scroll::-webkit-scrollbar {
-  width: 8px;
+  width: 7px;
 }
 .chat-scroll::-webkit-scrollbar-track {
   background: transparent;
-  margin: 2px 0;
+  margin: 6px 0;
 }
 .chat-scroll::-webkit-scrollbar-thumb {
   min-height: 32px;
@@ -269,13 +380,15 @@
   }
 }
 
-/* Pinned, Today, Yesterday...: a small quiet label over its chats */
+/* Pinned, Today, Yesterday...: tracked uppercase micro-labels */
 .chat-group h3 {
-  margin: 14px 0 6px;
-  padding: 0 8px;
-  font-size: 13px;
-  font-weight: 500;
-  line-height: 20px;
+  margin: 16px 0 6px;
+  padding: 0 10px;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 16px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
   color: var(--ui-muted);
 }
 
@@ -284,7 +397,7 @@
 }
 
 .chat-group ul {
-  gap: 4px;
+  gap: 2px;
   margin: 0;
   padding: 0;
   display: grid;
@@ -292,30 +405,45 @@
   grid-template-columns: minmax(0, 1fr);
 }
 
-/* A chat is a 28px row with 8px corners, as in genesis; its text starts 16px from the panel's edge */
+/* A chat is a clean 34px card-row with 9px corners and a crisp active state */
 .chat-row {
   margin: 0;
   position: relative;
 }
 
 .chat-open {
+  gap: 7px;
   width: 100%;
-  height: 28px;
+  height: 34px;
   display: flex;
-  border: none;
   cursor: pointer;
-  font-size: 14px;
+  font-size: 13.5px;
   line-height: 20px;
   text-align: left;
+  position: relative;
   align-items: center;
-  border-radius: 8px;
+  border-radius: 9px;
   color: var(--c-text);
   background-color: transparent;
-  padding: 0 30px 0 8px;
-  font-family: var(--font-geist-sans);
+  border: 1px solid transparent;
+  /* The title starts 12px in: 2px clear of the active mark (left: 5px, 2.5px wide) instead of touching it. */
+  padding: 0 32px 0 12px;
+  font-family: var(--font-geist-sans), system-ui, sans-serif;
   transition:
     color 0.12s ease,
-    background-color 0.12s ease;
+    background-color 0.12s ease,
+    border-color 0.12s ease,
+    box-shadow 0.12s ease;
+}
+
+.chat-open:focus-visible {
+  outline: none;
+  box-shadow: inset 0 0 0 1.5px var(--c-focus-ring);
+}
+
+.chat-pin {
+  flex-shrink: 0;
+  color: var(--ui-muted);
 }
 
 .chat-title {
@@ -329,23 +457,42 @@
 .chat-row:focus-within .chat-open,
 .chat-row.menu-open .chat-open {
   color: var(--c-text-hover);
-  background-color: var(--c-hover-strong);
+  background-color: var(--c-hover);
 }
 
 .chat-open[aria-current="page"] {
+  font-weight: 500;
   color: var(--c-text-hover);
-  background-color: var(--c-hover-strong);
+  background-color: var(--c-surface);
+  border-color: var(--c-card-line);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
 }
 
-.chat-open:focus-visible {
-  outline: none;
-  box-shadow: inset 0 0 0 1.5px var(--ui-muted);
+:root[data-theme="dark"] .chat-open[aria-current="page"] {
+  background-color: var(--c-hover-strong);
+  box-shadow: none;
+}
+
+.chat-open[aria-current="page"]::before {
+  content: "";
+  /* 2px further from the row's left edge than the text inset, so the bar reads as a mark beside the title, not on its edge. */
+  left: 5px;
+  top: 8px;
+  bottom: 8px;
+  width: 2.5px;
+  position: absolute;
+  border-radius: 99px;
+  background-color: var(--c-text);
+}
+
+.chat-open[aria-current="page"] .chat-pin {
+  color: var(--c-text);
 }
 
 /* The dots: shown on hover, on focus, while their menu is open, and always on touch screens */
 .chat-menu-btn {
-  top: 2px;
-  right: 2px;
+  top: 5px;
+  right: 4px;
   width: 24px;
   height: 24px;
   opacity: 0;
@@ -355,13 +502,25 @@
   cursor: pointer;
   position: absolute;
   align-items: center;
-  border-radius: 6px;
+  border-radius: 7px;
   justify-content: center;
   color: var(--ui-muted);
   background-color: transparent;
   transition:
     opacity 0.12s ease,
+    color 0.12s ease,
     background-color 0.12s ease;
+}
+
+.chat-menu-btn:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 2px var(--c-focus-ring);
+}
+
+.chat-menu-btn:hover,
+.chat-menu-btn:focus-visible {
+  color: var(--c-text-hover);
+  background-color: color-mix(in srgb, var(--c-text) 10%, transparent);
 }
 
 .chat-row:hover .chat-menu-btn,
@@ -370,19 +529,15 @@
   opacity: 1;
 }
 
-.chat-menu-btn:hover,
-.chat-menu-btn:focus-visible,
 .chat-row.menu-open .chat-menu-btn {
   color: var(--c-text-hover);
-  background-color: color-mix(in srgb, var(--c-text) 12%, transparent);
-}
-
-.chat-menu-btn:focus-visible {
-  outline: none;
-  box-shadow: 0 0 0 2px var(--ui-muted);
+  background-color: color-mix(in srgb, var(--c-text) 10%, transparent);
 }
 
 @media (hover: none) {
+  .chat-open {
+    padding-right: 46px;
+  }
   .chat-menu-btn {
     opacity: 1;
   }
@@ -391,15 +546,22 @@
 /* A reply is being written in a chat that is not the open one */
 .chat-busy {
   top: 50%;
-  right: 10px;
+  right: 12px;
   width: 7px;
   height: 7px;
   position: absolute;
   border-radius: 50%;
   pointer-events: none;
   background-color: var(--c-text);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--c-text) 14%, transparent);
   transform: translateY(-50%);
   animation: busy-pulse 1.3s ease-in-out infinite;
+}
+
+@media (hover: none) {
+  .chat-busy {
+    right: 34px;
+  }
 }
 
 .chat-row:hover .chat-busy,
@@ -411,27 +573,28 @@
 
 @keyframes busy-pulse {
   50% {
-    opacity: 0.25;
+    opacity: 0.3;
+    box-shadow: 0 0 0 5px color-mix(in srgb, var(--c-text) 4%, transparent);
   }
 }
 
 .chat-rename {
   width: 100%;
-  height: 28px;
+  height: 34px;
   outline: none;
-  font-size: 14px;
+  font-size: 13.5px;
   line-height: 20px;
-  /* the typed text sits where the title it replaces did (the border takes 1px) */
-  padding: 0 8px 0 7px;
-  border-radius: 8px;
+  padding: 0 10px 0 9px;
+  border-radius: 9px;
   color: var(--c-text);
   background-color: var(--c-surface);
   border: 1px solid var(--ui-muted);
-  font-family: var(--font-geist-sans);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--c-focus-ring) 45%, transparent);
+  font-family: var(--font-geist-sans), system-ui, sans-serif;
 }
 
 .chat-empty {
-  margin: 16px 8px;
+  margin: 16px 10px;
   font-size: 13px;
   line-height: 20px;
   color: var(--ui-muted);
@@ -440,14 +603,14 @@
 .chat-skeleton {
   gap: 8px;
   display: flex;
-  padding: 16px 8px;
+  padding: 12px 10px;
   flex-direction: column;
 }
 
 .chat-skeleton i {
-  height: 14px;
+  height: 16px;
   display: block;
-  border-radius: 6px;
+  border-radius: 7px;
   background-color: color-mix(in srgb, var(--c-text) 7%, transparent);
   animation: busy-pulse 1.4s ease-in-out infinite;
 }
@@ -461,44 +624,86 @@
   width: 60%;
 }
 
+/* Workspace scope footer anchored at the bottom of the panel */
+.sidebar-foot {
+  gap: 8px;
+  height: 38px;
+  display: flex;
+  flex-shrink: 0;
+  padding: 0 14px;
+  font-size: 12px;
+  line-height: 18px;
+  align-items: center;
+  justify-content: space-between;
+  color: var(--ui-muted);
+  border-top: 1px solid var(--c-shell-line);
+}
+
+.sidebar-scope {
+  gap: 6px;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+}
+
+.sidebar-scope svg {
+  flex-shrink: 0;
+}
+
+.sidebar-scope span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.sidebar-count {
+  flex-shrink: 0;
+  font-variant-numeric: tabular-nums;
+}
+
 /* The row menu is placed in the page (a portal), above the sidebar */
 .chat-menu {
   z-index: 400;
   padding: 6px;
   position: fixed;
-  border-radius: 16px;
+  border-radius: 14px;
   background-color: var(--c-surface);
   border: 1px solid var(--ui-border);
-  font-family: var(--font-geist-sans);
-  animation: menu-in 0.12s ease-out;
-  box-shadow:
-    0 2px 6px rgba(0, 0, 0, 0.05),
-    0 12px 32px rgba(0, 0, 0, 0.1);
+  font-family: var(--font-geist-sans), system-ui, sans-serif;
+  animation: menu-in 0.14s cubic-bezier(0.2, 0.8, 0.2, 1);
+  box-shadow: var(--c-shadow-float);
 }
 
 @keyframes menu-in {
   from {
     opacity: 0;
-    transform: translateY(-4px);
+    transform: translateY(-3px) scale(0.97);
   }
+}
+
+.chat-confirm button {
+  height: 32px;
+  justify-content: center;
+  border: 1px solid var(--ui-border);
 }
 
 .chat-menu button {
   gap: 10px;
   width: 100%;
-  height: 36px;
+  height: 34px;
   display: flex;
   border: none;
   cursor: pointer;
-  font-size: 14px;
+  font-size: 13.5px;
   padding: 0 10px;
   line-height: 20px;
   text-align: left;
   align-items: center;
-  border-radius: 10px;
+  border-radius: 9px;
   color: var(--c-text);
   background-color: transparent;
-  font-family: var(--font-geist-sans);
+  font-family: var(--font-geist-sans), system-ui, sans-serif;
+  transition: background-color 0.12s ease;
 }
 
 .chat-menu button:hover,
@@ -525,7 +730,7 @@
 .chat-confirm span {
   display: block;
   margin: 2px 0 10px;
-  font-size: 13px;
+  font-size: 12.5px;
   line-height: 18px;
   color: var(--ui-muted);
 }
@@ -535,20 +740,18 @@
   display: flex;
 }
 
-.chat-confirm button {
-  height: 32px;
-  justify-content: center;
-  border: 1px solid var(--ui-border);
-}
-
 .chat-confirm button.solid {
   color: #fff;
   border-color: transparent;
   background-color: var(--c-error);
 }
 
-.chat-confirm button.solid:hover:not(:disabled),
 .chat-confirm button.solid:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 2px var(--c-focus-ring);
+}
+
+.chat-confirm button.solid:hover:where(:not(:disabled)) {
   background-color: color-mix(in srgb, var(--c-error) 85%, #000);
 }
 
@@ -560,6 +763,7 @@
 @media (prefers-reduced-motion: reduce) {
   .sidebar,
   :root[data-sidebar="closed"] .sidebar,
+  .rail-btn,
   .chat-menu-btn {
     transition: none;
   }
@@ -569,50 +773,4 @@
   .sidebar-backdrop {
     animation: none;
   }
-}
-
-/* The sections of the app, right under the brand: one quiet row each, the current one filled */
-.side-tabs {
-  gap: 2px;
-  display: flex;
-  flex-shrink: 0;
-  padding: 0 var(--side-gutter) 8px;
-  flex-direction: column;
-}
-
-/* The same box as a chat's row (36px tall, 10px corners, the same edges) with its icon and text on the same line as the chats' text. */
-.side-tab {
-  gap: 10px;
-  height: 36px;
-  display: flex;
-  font-size: 14px;
-  line-height: 20px;
-  padding: 0 var(--side-inset);
-  cursor: pointer;
-  align-items: center;
-  border-radius: 10px;
-  text-decoration: none;
-  color: var(--c-text);
-  transition: background-color 0.15s ease;
-}
-
-.side-tab svg {
-  flex-shrink: 0;
-  color: var(--ui-muted);
-  transition: color 0.15s ease;
-}
-
-.side-tab:hover,
-.side-tab:focus-visible {
-  outline: none;
-  background-color: color-mix(in srgb, var(--c-text) 6%, transparent);
-}
-
-.side-tab[aria-current="page"] {
-  font-weight: 500;
-  background-color: color-mix(in srgb, var(--c-text) 8%, transparent);
-}
-
-.side-tab[aria-current="page"] svg {
-  color: var(--c-text);
 }

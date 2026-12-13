@@ -86,16 +86,45 @@ class Gate {
 
   async run<T>(work: () => Promise<T>, signal?: AbortSignal): Promise<T> {
     await new Promise<void>((resolve, reject) => {
+      if (signal?.aborted) return reject(signal.reason ?? new Error("aborted"));
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      let queued = false;
+      const cleanup = (): void => {
+        signal?.removeEventListener("abort", onAbort);
+      };
       const start = (): void => {
+        queued = false;
         this.active++;
         const wait = Math.max(0, this.next - Date.now());
         this.next = Date.now() + wait + this.gapMs;
-        if (wait === 0) resolve();
-        else setTimeout(resolve, wait);
+        if (wait === 0) {
+          cleanup();
+          resolve();
+        } else {
+          timer = setTimeout(() => {
+            cleanup();
+            resolve();
+          }, wait);
+        }
       };
-      if (signal?.aborted) return reject(signal.reason ?? new Error("aborted"));
+      const onAbort = (): void => {
+        if (queued) {
+          const i = this.queue.indexOf(start);
+          if (i >= 0) this.queue.splice(i, 1);
+          queued = false;
+        } else if (timer !== undefined) {
+          clearTimeout(timer);
+          this.active--;
+          this.queue.shift()?.();
+        }
+        reject(signal?.reason ?? new Error("aborted"));
+      };
+      signal?.addEventListener("abort", onAbort, { once: true });
       if (this.active < this.max) start();
-      else this.queue.push(start);
+      else {
+        queued = true;
+        this.queue.push(start);
+      }
     });
     try {
       return await work();
@@ -253,7 +282,8 @@ export function webTools(
             attempt >= delays.length
           )
             break;
-          const asked = Number(res.headers.get("retry-after"));
+          const retryAfter = res.headers.get("retry-after")?.trim();
+          const asked = retryAfter ? Number(retryAfter) : Number.NaN;
           await res.body?.cancel().catch(() => undefined);
           await pause(
             Number.isFinite(asked) && asked >= 0

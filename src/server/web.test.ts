@@ -259,7 +259,10 @@ describe("web_search (TinyFish)", () => {
         headers: { "content-type": "application/json" },
       });
     }) as typeof fetch;
-    return { tools: webTools({ tinyfishKey: key, fetch: fn }), calls };
+    return {
+      tools: webTools({ tinyfishKey: key, fetch: fn, retryDelaysMs: [1, 1] }),
+      calls,
+    };
   }
   const search = (
     t: ReturnType<typeof webTools>,
@@ -474,5 +477,56 @@ describe("web_search under load (the first real research got 'rate limited' on a
       tools.web_search?.execute({ query: "q" } as never, sc),
     ).rejects.toThrow(/key was refused/);
     expect(calls).toBe(1);
+  });
+
+  test("missing Retry-After uses exponential backoff instead of immediate 0ms retries", async () => {
+    const times: number[] = [];
+    const fn = (async () => {
+      times.push(Date.now());
+      return times.length === 1
+        ? new Response("busy", { status: 429 })
+        : new Response(ok, { status: 200 });
+    }) as unknown as typeof fetch;
+    const tools = webTools({
+      tinyfishKey: "k",
+      fetch: fn,
+      retryDelaysMs: [60],
+      searchGapMs: 0,
+    });
+    await tools.web_search?.execute({ query: "q" } as never, sc);
+    expect(times).toHaveLength(2);
+    expect((times[1] ?? 0) - (times[0] ?? 0)).toBeGreaterThanOrEqual(45);
+  });
+
+  test("an aborted search waiting in the gate queue stops immediately without running", async () => {
+    let releaseFirst!: () => void;
+    let started = 0;
+    const fn = (async () => {
+      started++;
+      if (started === 1) {
+        await new Promise<void>((r) => {
+          releaseFirst = r;
+        });
+      }
+      return new Response(ok, { status: 200 });
+    }) as unknown as typeof fetch;
+    const tools = webTools({
+      tinyfishKey: "k",
+      fetch: fn,
+      searchConcurrency: 1,
+      searchGapMs: 0,
+    });
+    const first = tools.web_search?.execute({ query: "first" } as never, sc);
+    const ac = new AbortController();
+    const second = tools.web_search?.execute(
+      { query: "queued" } as never,
+      { ...(sc as object), signal: ac.signal } as never,
+    );
+    await Bun.sleep(10);
+    ac.abort(new Error("cancelled while queued"));
+    await expect(second).rejects.toThrow(/cancelled while queued/);
+    releaseFirst();
+    await first;
+    expect(started).toBe(1);
   });
 });

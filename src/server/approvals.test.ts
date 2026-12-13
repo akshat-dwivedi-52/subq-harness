@@ -127,6 +127,83 @@ describe("always allow", () => {
     approvals.answer(asked[1]?.id ?? "", "yes");
     await second;
   });
+
+  test("never makes a command go unasked, even if someone answers always to one", async () => {
+    const { approvals, asked } = harness();
+    const cmd: ApprovalRequest = {
+      tool: "bash",
+      kind: "command",
+      title: "Run ls",
+    };
+    const first = approvals.gate.check(cmd);
+    await tick();
+    approvals.answer(asked[0]?.id ?? "", "always");
+    expect(await first).toBe(true);
+    const second = approvals.gate.check(cmd);
+    await tick();
+    expect(asked).toHaveLength(2);
+    approvals.answer(asked[1]?.id ?? "", "yes");
+    expect(await second).toBe(true);
+  });
+
+  test("a command that offers to be remembered is remembered by its own rule, not by the gate: 'always' calls save, nothing else does", async () => {
+    const { approvals, asked } = harness();
+    const saved: string[] = [];
+    const request = (): ApprovalRequest => ({
+      tool: "bash",
+      kind: "command",
+      title: "Run command",
+      detail: "npm test",
+      note: "Not run on its own: `npm` is not on the list of commands that run without asking.",
+      remember: { label: "npm test", save: () => void saved.push("npm test") },
+    });
+    // the page is told what would be remembered (a label), never the function
+    const first = approvals.gate.check(request());
+    await tick();
+    expect(asked[0]?.remember).toBe("npm test");
+    expect(asked[0]?.note).toMatch(/not on the list/);
+    expect(JSON.stringify(asked[0])).not.toContain("save");
+    approvals.answer(asked[0]?.id ?? "", "yes");
+    expect(await first).toBe(true);
+    expect(saved).toEqual([]);
+    const second = approvals.gate.check(request());
+    await tick();
+    approvals.answer(asked[1]?.id ?? "", "no");
+    expect(await second).toBe(false);
+    expect(saved).toEqual([]);
+    const third = approvals.gate.check(request());
+    await tick();
+    approvals.answer(asked[2]?.id ?? "", "always");
+    expect(await third).toBe(true);
+    expect(saved).toEqual(["npm test"]);
+    // the gate itself still asks the next time: running without a question is the allow-list's doing
+    const fourth = approvals.gate.check(request());
+    await tick();
+    expect(asked).toHaveLength(4);
+    approvals.answer(asked[3]?.id ?? "", "yes");
+    await fourth;
+  });
+
+  test("a command that does not offer to be remembered, and a delete, teach nothing when answered always", async () => {
+    const { approvals, asked } = harness();
+    const saved: string[] = [];
+    const offered = {
+      remember: { label: "x", save: () => void saved.push("x") },
+    };
+    const plain = approvals.gate.check({
+      tool: "bash",
+      kind: "command",
+      title: "Run command",
+    });
+    await tick();
+    approvals.answer(asked[0]?.id ?? "", "always");
+    await plain;
+    const del2 = approvals.gate.check({ ...del, ...offered });
+    await tick();
+    approvals.answer(asked[1]?.id ?? "", "always");
+    await del2;
+    expect(saved).toEqual([]);
+  });
 });
 
 describe("one question at a time", () => {

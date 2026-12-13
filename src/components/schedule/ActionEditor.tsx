@@ -54,13 +54,11 @@ const ActionEditor = ({
   const [lastRuns, setLastRuns] = useState<RunSummary[] | undefined>();
 
   const dirty = !formsEqual(base, form);
-  // The action changed on the server: show it, unless the form has edits that are not saved yet.
-  if (seen !== freshKey) {
+  // The action changed on the server: show it, unless the form has unsaved edits (then keep editing against the user's base until Save or Discard).
+  if (seen !== freshKey && !dirty) {
     setSeen(freshKey);
-    if (!dirty) {
-      setBase(fresh);
-      setForm(fresh);
-    }
+    setBase(fresh);
+    setForm(fresh);
   }
 
   // Whether it has any past results decides if the delete dialog offers to delete them.
@@ -127,7 +125,9 @@ const ActionEditor = ({
   };
 
   const discard = () => {
-    setForm(base);
+    setBase(fresh);
+    setForm(fresh);
+    setSeen(freshKey);
     setAttempted(false);
     setError(undefined);
   };

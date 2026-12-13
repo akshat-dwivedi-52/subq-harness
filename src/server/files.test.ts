@@ -96,16 +96,10 @@ describe("the project folder is the whole world", () => {
       expect(await fails("write_file", { path: p, content: "x" })).toMatch(
         /outside the project/,
       );
-      expect(await fails("delete_path", { path: p })).toMatch(
-        /outside the project/,
-      );
+      expect(
+        await fails("edit_file", { path: p, old_string: "a", new_string: "b" }),
+      ).toMatch(/outside the project/);
     }
-    expect(await fails("list_files", { path: ".." })).toMatch(
-      /outside the project/,
-    );
-    expect(
-      await fails("move_path", { from: "README.md", to: "../outside/r.md" }),
-    ).toMatch(/outside the project/);
     expect(fs.readFileSync(path.join(outside, "secret.txt"), "utf8")).toBe(
       "TOP SECRET",
     );
@@ -124,9 +118,13 @@ describe("the project folder is the whole world", () => {
     expect(await fails("write_file", { path: "broken", content: "x" })).toMatch(
       /broken link|outside/,
     );
-    expect(await fails("list_files", { path: "door" })).toMatch(
-      /leads outside/,
-    );
+    expect(
+      await fails("edit_file", {
+        path: "door/secret.txt",
+        old_string: "TOP",
+        new_string: "x",
+      }),
+    ).toMatch(/leads outside/);
     expect(fs.existsSync(path.join(outside, "new.txt"))).toBe(false);
     expect(fs.existsSync(path.join(outside, "nowhere"))).toBe(false);
   });
@@ -171,41 +169,6 @@ describe("reading", () => {
     );
     expect(await fails("read_file", { path: "src" })).toMatch(/is a folder/);
     expect(await fails("read_file", { path: "nope.txt" })).toMatch(/no file/);
-  });
-});
-
-describe("listing and searching", () => {
-  test("a listing shows folders first, marks them, and does not walk .git and node_modules", async () => {
-    const out = await run("list_files", {});
-    expect(out.split("\n")[0]).toMatch(/\/$|\/ /);
-    expect(out).toContain("src/");
-    expect(out).toContain("README.md");
-    expect(out).toContain("node_modules/  (not listed)");
-    const deep = await run("list_files", { depth: 3 });
-    expect(deep).toContain("src/a.ts");
-    expect(deep).not.toContain("x.js");
-  });
-  test("a search finds text with file and line, skips node_modules, binaries and honours a glob", async () => {
-    const out = await run("search_files", { pattern: "hello" });
-    expect(out).toContain("README.md:2: hello world");
-    expect(out).not.toContain("node_modules");
-    expect(
-      await run("search_files", { pattern: "export", glob: "*.ts" }),
-    ).toContain("src/a.ts:1:");
-    expect(
-      await run("search_files", { pattern: "export", glob: "*.md" }),
-    ).toMatch(/No matches/);
-    expect(
-      await run("search_files", { pattern: "HELLO", ignoreCase: true }),
-    ).toContain("README.md");
-    expect(await fails("search_files", { pattern: "(" })).toMatch(
-      /not a valid regular expression/,
-    );
-  });
-  test("a search does not read through a link that leaves the project", async () => {
-    expect(
-      await run("search_files", { pattern: "SECRET", ignoreCase: true }),
-    ).toMatch(/No matches/);
   });
 });
 
@@ -254,24 +217,9 @@ describe("changing files", () => {
       "keep this and changed",
     );
   });
-  test("move and delete work inside, refuse to overwrite, and a folder needs recursive", async () => {
-    fs.writeFileSync(path.join(project, "m.txt"), "m");
-    expect(
-      await run("move_path", { from: "m.txt", to: "moved/m2.txt" }),
-    ).toMatch(/Moved/);
-    expect(fs.existsSync(path.join(project, "moved/m2.txt"))).toBe(true);
-    expect(
-      await fails("move_path", { from: "moved/m2.txt", to: "README.md" }),
-    ).toMatch(/already exists/);
-    expect(await fails("delete_path", { path: "moved" })).toMatch(/recursive/);
-    expect(
-      await run("delete_path", { path: "moved", recursive: true }),
-    ).toMatch(/Deleted moved/);
-    expect(fs.existsSync(path.join(project, "moved"))).toBe(false);
-  });
   test("the project folder itself and the repository's own .git cannot be changed, though .git can be read", async () => {
-    expect(await fails("delete_path", { path: ".", recursive: true })).toMatch(
-      /project folder itself/,
+    expect(await fails("write_file", { path: ".", content: "x" })).toMatch(
+      /project folder itself|folder/,
     );
     expect(
       await fails("write_file", { path: ".git/config", content: "x" }),
@@ -283,12 +231,22 @@ describe("changing files", () => {
         new_string: "x",
       }),
     ).toMatch(/inside \.git/);
-    expect(
-      await fails("delete_path", { path: ".git", recursive: true }),
-    ).toMatch(/inside \.git/);
     expect(await run("read_file", { path: ".git/HEAD" })).toContain(
       "refs/heads/main",
     );
+    // An internal symlink pointing into .git must also be refused for every write/edit/delete
+    fs.symlinkSync(path.join(project, ".git"), path.join(project, "git-link"));
+    expect(
+      await fails("write_file", { path: "git-link/config", content: "x" }),
+    ).toMatch(/inside \.git/);
+    expect(
+      await fails("edit_file", {
+        path: "git-link/HEAD",
+        old_string: "main",
+        new_string: "x",
+      }),
+    ).toMatch(/inside \.git/);
+    fs.unlinkSync(path.join(project, "git-link"));
   });
   test("an oversized write is refused before anything is written", async () => {
     const big = "x".repeat(FILE_LIMITS.writeBytes + 1);
@@ -300,16 +258,12 @@ describe("changing files", () => {
 });
 
 describe("the read-only set", () => {
-  test("only looks: no tool that writes, moves or deletes exists in it", () => {
+  test("only reads: no tool that writes exists in it, and the full set is just read, write and edit (listing, searching, moving and deleting are bash's)", () => {
     const names = Object.keys(createFileTools(project, { readOnly: true }));
-    expect(names.sort()).toEqual(["list_files", "read_file", "search_files"]);
+    expect(names).toEqual(["read_file"]);
     expect(Object.keys(tools()).sort()).toEqual([
-      "delete_path",
       "edit_file",
-      "list_files",
-      "move_path",
       "read_file",
-      "search_files",
       "write_file",
     ]);
   });
@@ -329,13 +283,9 @@ describe("the tools that change things ask first", () => {
       old_string: "a",
       new_string: "A",
     });
-    await run("move_path", { from: "ask1.txt", to: "ask2.txt" });
-    await run("delete_path", { path: "ask2.txt" });
     expect(asked.map((a) => [a.tool, a.kind])).toEqual([
       ["write_file", "edit"],
       ["edit_file", "edit"],
-      ["move_path", "edit"],
-      ["delete_path", "delete"],
     ]);
     expect(asked.every((a) => a.callId === "call-7" && a.by === "subq")).toBe(
       true,
@@ -346,13 +296,10 @@ describe("the tools that change things ask first", () => {
     expect(asked[0]?.detail).toContain("+ a");
     expect(asked[1]?.title).toBe("Edit ask1.txt");
     expect(asked[1]?.detail).toBe("- a\n+ A");
-    expect(asked[2]?.title).toBe("Move ask1.txt to ask2.txt");
   });
 
-  test("the look-only tools never ask", async () => {
-    await run("list_files", {});
+  test("reading never asks", async () => {
     await run("read_file", { path: "README.md" });
-    await run("search_files", { pattern: "hello" });
     expect(asked).toHaveLength(0);
   });
 
@@ -372,17 +319,10 @@ describe("the tools that change things ask first", () => {
         new_string: "x",
       }),
     ).toMatch(/declined editing/);
-    expect(
-      await fails("move_path", { from: "keep.txt", to: "moved.txt" }),
-    ).toMatch(/declined moving/);
-    expect(await fails("delete_path", { path: "keep.txt" })).toMatch(
-      /declined deleting/,
-    );
     expect(fs.readFileSync(path.join(project, "keep.txt"), "utf8")).toBe(
       "original",
     );
     expect(fs.existsSync(path.join(project, "fresh.txt"))).toBe(false);
-    expect(fs.existsSync(path.join(project, "moved.txt"))).toBe(false);
   });
 
   test("a request that would fail is not asked about: the person is bothered only for what could happen", async () => {
@@ -403,13 +343,6 @@ describe("the tools that change things ask first", () => {
     expect(await fails("write_file", { path: "src", content: "x" })).toMatch(
       /folder/,
     );
-    expect(await fails("delete_path", { path: "nothing-here" })).toMatch(
-      /nothing at/,
-    );
-    expect(await fails("delete_path", { path: "src" })).toMatch(/recursive/);
-    expect(
-      await fails("move_path", { from: "README.md", to: "src/a.ts" }),
-    ).toMatch(/already exists/);
     expect(
       await fails("write_file", { path: "../outside/x.txt", content: "x" }),
     ).toMatch(/outside/);
@@ -417,20 +350,6 @@ describe("the tools that change things ask first", () => {
       /inside \.git/,
     );
     expect(asked).toHaveLength(0);
-  });
-
-  test("a delete says what goes with it, and a folder delete counts its contents", async () => {
-    fs.mkdirSync(path.join(project, "bin/sub"), { recursive: true });
-    fs.writeFileSync(path.join(project, "bin/a"), "1");
-    fs.writeFileSync(path.join(project, "bin/sub/b"), "22");
-    await run("delete_path", { path: "bin", recursive: true });
-    expect(asked[0]?.title).toBe("Delete bin and everything in it");
-    expect(asked[0]?.detail).toMatch(
-      /Deletes 2 files in 1 folder, and cannot be undone/,
-    );
-    fs.writeFileSync(path.join(project, "one.txt"), "123");
-    await run("delete_path", { path: "one.txt" });
-    expect(asked[1]?.detail).toMatch(/A file of 3 bytes/);
   });
 
   test("an overwrite shows the start of what is replaced and of what replaces it, long ones cut", async () => {

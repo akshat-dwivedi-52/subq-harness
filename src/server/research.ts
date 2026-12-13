@@ -138,13 +138,12 @@ export interface ResearchOptions {
  * the helpers the copy starts announce their text as `subagent_delta` events on that same stream (tagged with the id of the call that started the helper), and nothing picks them up. So
  * the copy's `stream()` gets one more listener. This wraps methods of OUR agent object only; the SDK itself is untouched.
  */
-// The copy of the Research Agent that runs each research call, by the session id it runs under: the wait step needs the copy of ITS call (a copy is made per call by the SDK).
-const leads = new Map<string, Agent>();
 const LEADS_KEPT = 20;
-// Watches the copies made of the Research Agent: remembers each one (for the wait step) and, when given, hears what its helpers say as they say it. In: the agent, out: the same agent.
+// Watches the copies made of the Research Agent: remembers each one in `leads` (for the wait step and stop isolation) and, when given, hears what its helpers say as they say it. In: the agent, out: the same agent.
 export function watchLeads(
   agent: Agent,
   onDelta?: (key: string, live: ResearchLive) => void,
+  leads: Map<string, Agent> = new Map(),
 ): Agent {
   const fork = agent.fork.bind(agent);
   agent.fork = (...args) => {
@@ -203,7 +202,10 @@ export function hearWorker(
 
 // The Research Agent's wait: helpers run in the background (SDK 1.5.0), so the lead must wait for them itself, inside its own run, before it writes the report. Each helper's row
 // ends when that helper answers, whatever order they answer in.
-const waitForHelpers = (tracker: ResearchTracker): ToolDefinition =>
+const waitForHelpers = (
+  tracker: ResearchTracker,
+  leads: Map<string, Agent>,
+): ToolDefinition =>
   tool({
     name: "wait_for_helpers",
     description:
@@ -265,8 +267,12 @@ export function createResearch(options: ResearchOptions): Research | undefined {
   };
 
   const tracker = createResearchTracker(options.onActivity);
+  const leads = new Map<string, Agent>();
   // The lead alone waits for its helpers; a helper never does.
-  const leadTools = { ...pool, wait_for_helpers: waitForHelpers(tracker) };
+  const leadTools = {
+    ...pool,
+    wait_for_helpers: waitForHelpers(tracker, leads),
+  };
   const budget = createResearchBudget();
   // Calls the budget refused: they get no row (the model is told why, and a row of "failed" would only be noise).
   const refused = new Set<string>();
@@ -324,7 +330,7 @@ export function createResearch(options: ResearchOptions): Research | undefined {
     },
     ...options.agent,
   });
-  watchLeads(agent, options.onLive);
+  watchLeads(agent, options.onLive, leads);
   let main: Agent | undefined;
   // The Research Agent runs as a BACKGROUND worker of the Main Agent (the SDK's fixed-worker runner, reached through `agentToTool`'s `workers` option): the call returns at once with
   // "[worker <id>] started in background", the Main Agent stays free, and the report is delivered when the worker settles (the hub watches it; see Conversation.watchWorker).
@@ -399,6 +405,7 @@ export function createResearch(options: ResearchOptions): Research | undefined {
       tracker.reset();
       budget.reset();
       refused.clear();
+      leads.clear();
     },
   };
 }

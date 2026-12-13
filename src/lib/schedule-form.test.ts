@@ -192,6 +192,18 @@ describe("buildPatch sends only what changed", () => {
       buildPatch(base, { ...base, deliverDate: "2026-12-01" }, NOW).patch,
     ).toEqual({});
   });
+
+  test("whitespace-only edits match buildPatch and count as equal in formsEqual", () => {
+    const base = formFromAction(action(), NOW);
+    const padded = {
+      ...base,
+      name: `  ${base.name}  `,
+      task: `${base.task}\n`,
+      limitMinutes: ` ${base.limitMinutes} `,
+    };
+    expect(formsEqual(base, padded)).toBe(true);
+    expect(buildPatch(base, padded, NOW).changed).toEqual([]);
+  });
 });
 
 describe("validateForm", () => {
