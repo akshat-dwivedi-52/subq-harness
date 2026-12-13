@@ -31,8 +31,8 @@ Ask a short clarifying question only when you cannot make progress without the a
 
 /** Bounds on one run. Nothing is limited by default in the SDK, so a runaway loop would be unbounded: these are the guard rails, raise them on purpose. */
 const RUN_LIMITS = {
-  /** Model calls in one reply (more than one when it uses tools). */
-  maxTurns: 40,
+  /** Model calls in one reply (more than one when it uses tools). 0 = no limit (the SDK reads 0 as Infinity; sub agents inherit it). The deadline and the spending cap below still end a runaway loop. */
+  maxTurns: 0,
   /** Wall-clock time of one reply. */
   deadlineMs: 15 * 60_000,
   /** Spending of one reply, helpers included. At SubQ's prices that is more than 40 million input tokens. */
