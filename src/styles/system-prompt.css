@@ -1,0 +1,227 @@
+/* ---------- The "System prompt" card (opened from the rail). It borrows the project dialog's frame (.proj-*) and adds only what an editor needs. ---------- */
+
+.proj-dialog.sp-dialog {
+  width: min(720px, 100%);
+  /* the editor shrinks first; in a window too short for even that (a phone on its side) the card scrolls, so Save is never cut off */
+  overflow-y: auto;
+}
+
+.sp-status {
+  margin: 0;
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--ui-muted);
+}
+
+.sp-status[data-custom="true"] {
+  color: var(--c-text);
+}
+
+/* the editor takes the room that is left, so a short window shrinks it instead of pushing the buttons out of the card */
+.sp-text {
+  width: 100%;
+  flex: 1 1 340px;
+  min-height: 120px;
+  resize: vertical;
+  font-size: 14px;
+  line-height: 22px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  color: var(--c-text);
+  background-color: transparent;
+  border: 1px solid var(--ui-border);
+  /* the same Inter as the chat's own text (not a monospace): it is prose that the model reads */
+  font-family: var(--font-inter), system-ui, sans-serif;
+}
+
+.sp-text:focus {
+  outline: none;
+  border-color: var(--ui-muted);
+}
+
+.sp-text:disabled {
+  opacity: 0.6;
+}
+
+.sp-text[aria-invalid="true"] {
+  border-color: var(--c-error);
+}
+
+.sp-meta {
+  gap: 12px;
+  display: flex;
+  font-size: 12px;
+  line-height: 18px;
+  align-items: baseline;
+  color: var(--ui-muted);
+  justify-content: space-between;
+}
+
+.sp-count {
+  flex-shrink: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.sp-count.over {
+  color: var(--c-error);
+}
+
+.sp-notice {
+  margin: 0;
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--ui-muted);
+}
+
+.sp-reset {
+  gap: 6px;
+  height: 36px;
+  border: none;
+  display: flex;
+  cursor: pointer;
+  font-size: 13px;
+  padding: 0 10px;
+  align-items: center;
+  border-radius: 50px;
+  color: var(--ui-muted);
+  background: transparent;
+  font-family: var(--font-geist-sans), system-ui, sans-serif;
+  transition:
+    background-color 0.12s ease,
+    color 0.12s ease;
+}
+
+.sp-reset:hover:where(:not(:disabled)),
+.sp-reset:focus-visible {
+  color: var(--c-text);
+  background-color: var(--ui-fill);
+}
+
+.sp-reset:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 2px var(--c-focus-ring);
+}
+
+.sp-reset:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+/* the question that replaces the buttons while it is open (reset deletes your prompt; closing with edits loses them) */
+.sp-confirm {
+  gap: 12px;
+  display: flex;
+  flex-wrap: wrap;
+  font-size: 13px;
+  line-height: 20px;
+  align-items: center;
+  color: var(--c-text);
+  justify-content: space-between;
+}
+
+.proj-btn.danger {
+  color: #fff;
+  border-color: var(--c-error);
+  background-color: var(--c-error);
+}
+
+.proj-btn.danger:hover:where(:not(:disabled)) {
+  background-color: var(--c-error);
+  filter: brightness(1.08);
+}
+
+/* ---------- Settings: the tabs and what the two panels add ---------- */
+
+.sp-tabs {
+  gap: 4px;
+  display: flex;
+}
+
+.sp-tab {
+  gap: 6px;
+  height: 32px;
+  border: none;
+  display: flex;
+  cursor: pointer;
+  font-size: 13px;
+  padding: 0 12px;
+  align-items: center;
+  border-radius: 8px;
+  color: var(--ui-muted);
+  background: transparent;
+  font-family: var(--font-geist-sans), system-ui, sans-serif;
+  transition:
+    background-color 0.12s ease,
+    color 0.12s ease;
+}
+
+.sp-tab:hover,
+.sp-tab[aria-selected="true"] {
+  color: var(--c-text);
+  background-color: var(--c-hover);
+}
+
+.sp-tab[aria-selected="true"] {
+  background-color: var(--c-hover-strong);
+}
+
+.sp-tab:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 2px var(--c-focus-ring);
+}
+
+.sp-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background-color: var(--c-text);
+}
+
+/* a panel is the rest of the card: the editor takes the room that is left */
+.sp-panel {
+  gap: 12px;
+  display: flex;
+  flex: 1 1 auto;
+  min-height: 0;
+  flex-direction: column;
+}
+
+.sp-panel[hidden] {
+  display: none;
+}
+
+.sp-lead {
+  margin: 0;
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--ui-muted);
+}
+
+.sp-lead code,
+.sp-built p {
+  font-family: var(--font-geist-mono), monospace;
+  font-size: 12px;
+}
+
+/* the permission list is code, not prose */
+.sp-text.mono {
+  font-size: 13px;
+  line-height: 20px;
+  font-family: var(--font-geist-mono), monospace;
+}
+
+.sp-built {
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--ui-muted);
+}
+
+.sp-built summary {
+  cursor: pointer;
+  width: fit-content;
+}
+
+.sp-built p {
+  margin: 6px 0 0;
+  line-height: 20px;
+}

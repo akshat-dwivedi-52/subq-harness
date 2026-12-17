@@ -3,9 +3,11 @@ import type { ResearchActivity } from "./protocol";
 import {
   agentLabel,
   createResearchTracker,
+  formatHelperAnswers,
   helperTopic,
   hostOf,
   KEEP,
+  LEAD_ANSWERS_CHARS,
   RESEARCH_ON_CONTEXT,
   researchStats,
   resultAsText,
@@ -434,5 +436,84 @@ describe("agentLabel", () => {
     expect(agentLabel("Sub Agent 3")).toBe("Sub Agent 3");
     expect(agentLabel("Research Agent")).toBe("Research Agent");
     expect(agentLabel("the Helper 2 team")).toBe("the Helper 2 team");
+  });
+});
+
+describe("what wait_for_helpers gives the lead", () => {
+  test("every answer is in the text, in the order given, each under its helper's name and id", () => {
+    const out = formatHelperAnswers([
+      { id: "pricing-1a2b3c4d", text: "Plan A costs $5 [1]." },
+      { id: "ops-burden-9e8d7c6b", text: "Needs a cluster [2]." },
+    ]);
+    expect(out.startsWith("Every helper has answered.")).toBe(true);
+    expect(out).toContain(
+      "### pricing (id: pricing-1a2b3c4d)\nPlan A costs $5 [1].",
+    );
+    expect(out).toContain(
+      "### ops-burden (id: ops-burden-9e8d7c6b)\nNeeds a cluster [2].",
+    );
+    expect(out.indexOf("pricing")).toBeLessThan(out.indexOf("ops-burden"));
+  });
+
+  test("a helper that failed says so and gives its reason, not its (empty) text", () => {
+    const out = formatHelperAnswers([
+      { id: "one-1a2b3c4d", text: "partial", error: "Request timed out" },
+    ]);
+    expect(out).toContain(
+      "### one (id: one-1a2b3c4d) FAILED\nRequest timed out",
+    );
+    expect(out).not.toContain("partial");
+  });
+
+  test("the SDK's '[worker id] replied:' header is dropped, and an empty answer is said to be empty", () => {
+    const out = formatHelperAnswers([
+      { id: "a-1a2b3c4d", text: "[worker a-1a2b3c4d] replied:\nthe facts" },
+      { id: "b-1a2b3c4d", text: "   " },
+    ]);
+    expect(out).toContain("### a (id: a-1a2b3c4d)\nthe facts");
+    expect(out).not.toContain("replied:");
+    expect(out).toContain("### b (id: b-1a2b3c4d)\n(it gave no answer)");
+  });
+
+  test("the answers share one allowance: a runaway answer is cut to its share and says how much was cut, a normal one is whole", () => {
+    // two helpers, an allowance of 100: 50 characters each
+    const out = formatHelperAnswers(
+      [
+        { id: "big-1a2b3c4d", text: "x".repeat(60) },
+        { id: "small-1a2b3c4d", text: "fine" },
+      ],
+      100,
+    );
+    expect(out).toContain("x".repeat(50));
+    expect(out).not.toContain("x".repeat(51));
+    expect(out).toContain("[10 characters cut]");
+    expect(out).toContain("### small (id: small-1a2b3c4d)\nfine");
+  });
+
+  test("five answers of the size real helpers wrote (about 8k characters each, 40k in all: twice the SDK's default cap for a tool result) all arrive whole", () => {
+    const answers = ["a", "b", "c", "d", "e"].map((c) => ({
+      id: `${c}-1a2b3c4d`,
+      text: `${c.toUpperCase()}${c.repeat(8100)}END`,
+    }));
+    const out = formatHelperAnswers(answers);
+    expect(out.length).toBeGreaterThan(40_000);
+    for (const c of ["a", "b", "c", "d", "e"])
+      expect(out).toContain(`${c.toUpperCase()}${c.repeat(8100)}END`);
+    expect(out).not.toContain("characters cut");
+  });
+
+  test("however many helpers and however long they write, the whole result stays within the allowance (plus a little for the headings)", () => {
+    const answers = Array.from({ length: 8 }, (_, i) => ({
+      id: `h${i}-1a2b3c4d`,
+      text: "z".repeat(50_000),
+    }));
+    const out = formatHelperAnswers(answers);
+    expect(out.length).toBeLessThan(LEAD_ANSWERS_CHARS + 1_500);
+  });
+
+  test("with no helper outstanding it still starts with the sentence the lead is told to wait for", () => {
+    const out = formatHelperAnswers([]);
+    expect(out.startsWith("Every helper has answered.")).toBe(true);
+    expect(out).toContain("No helper was still outstanding");
   });
 });

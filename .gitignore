@@ -1,4 +1,7 @@
-# See https://help.github.com/articles/ignoring-files/ for more about ignoring files.
+# NEVER REMOVE THESE LINES NO MATTER WHAT!
+BLOG.md
+references/
+.agent-accel/
 
 # dependencies
 /node_modules
@@ -40,11 +43,5 @@ yarn-error.log*
 *.tsbuildinfo
 next-env.d.ts
 
-# agent-accelerator home: saved conversations, scheduled actions, model catalog
-/.agent-accel/
-
 # evals: the GPQA dataset (its authors ask that its questions are not published in plain text) and the results of runs
 /evals/
-
-# the blog draft stays on this machine
-/BLOG.md

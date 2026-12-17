@@ -1,9 +1,11 @@
 // One conversation = one SDK agent + everyone watching it. Runs are not tied to an HTTP request: a message starts a run in the background, and every event of it
 // is pushed to every connected browser tab over one SSE channel (see app/api/chat/events). A tab that connects late (a reload, a second tab) starts with a snapshot,
 // then follows live. Scheduled actions and helpers that finish while nobody is typing will use the same channel.
+import path from "node:path";
 import {
   type Agent,
   type AssistantMessageEventStream,
+  BackgroundTaskStore,
   type ContentPart,
   formatErrorPlain,
   isAbortError,
@@ -47,8 +49,8 @@ import {
   researchLog,
   type SavedResearch,
 } from "./research-log";
-import { apiKey, RUN_LIMITS } from "./subq";
-import { messageTimes } from "./timings";
+import { apiKey, HOME_DIR, RUN_LIMITS } from "./subq";
+import { endedWork, messageTimes, workerTimes } from "./timings";
 
 type Listener = (event: ServerEvent) => void;
 
@@ -131,6 +133,9 @@ export class Conversation {
   /** Set by `close()`: a run that is still winding down must not touch the closed agent, the listeners or the chat index. */
   private closed = false;
 
+  /** The tasks of several runs whose total time was already sent, by the id the SDK gives them (that of their first run). */
+  private readonly workAnnounced = new Set<string>();
+
   constructor(
     id: string,
     agent: Agent,
@@ -153,6 +158,8 @@ export class Conversation {
     private readonly approvals?: Approvals,
     // The Main Agent's sub agents report to this tracker; a background sub agent that settles is released through it.
     private readonly subagents?: SubAgentTracker,
+    // Where the SDK keeps the saved sessions (its records of what the background workers did live there); tests pass their own.
+    private readonly sessionsDir: string = path.join(HOME_DIR, "sessions"),
   ) {
     this.id = id;
     this.agent = agent;
@@ -194,6 +201,7 @@ export class Conversation {
       running: this.agent.isBusy,
       research: this.savedResearch(),
       times: messageTimes(this.agent.context.messages, this.agent.runMarks),
+      workerTime: (callId) => this.workerTime(callId),
       addImage: attachmentStore.add,
     });
     // A background sub agent's (or research's) call: still at work, or answered since (the saved history has its launch, not its answer).
@@ -212,14 +220,19 @@ export class Conversation {
         }
         message.tools = message.tools.map((call) => {
           if (this.parked.get(call.id)?.done === false) {
-            // Its launch line is not an answer: nothing to show until it settles.
-            const { result: _launch, ...rest } = call;
+            // Its launch line is not an answer, and the ~2 ms the launch call took is not how long the work took: nothing to show until it settles.
+            const { result: _launch, durationMs: _took, ...rest } = call;
             return { ...rest, status: "running" };
           }
           const settled = this.settledCalls.get(call.id);
           return settled &&
             (call.name === SUBAGENTS_TOOL || call.name === RESEARCH_TOOL)
-            ? { ...call, status: settled.status, result: settled.text }
+            ? {
+                ...call,
+                status: settled.status,
+                result: settled.text,
+                durationMs: settled.durationMs,
+              }
             : call;
         });
       }
@@ -528,6 +541,8 @@ export class Conversation {
       if (isAbortError(err)) this.endReply(reply(), { status: "stopped" });
       else this.endReply(reply(), { status: "error", error: describe(err) });
     } finally {
+      // If this run ended a task that took several runs (the wake run that wrote a research's report), say how long the whole of it took.
+      this.announceWork(id);
       // A step whose call never came (the run was stopped first) has nowhere to go.
       this.earlySteps.length = 0;
       // The last model call of a run has no tool step after it, so its tokens reach the totals only now.
@@ -535,6 +550,16 @@ export class Conversation {
       this.noteInIndex(() => this.index.touch(this.id));
       setTimeout(() => this.pushState(), 0);
     }
+  }
+
+  // The SDK keeps the whole time of a task over its runs (`timing.work`: a research started by a 2.5 s run and finished by the run that wrote its report took 7 minutes). It is final only
+  // when the run that ends the task is over, so it is asked for there, once per task, and goes to the reply that ended it: the footer says "Worked for 6m 52s" instead of one turn's time.
+  private announceWork(replyId: string | null): void {
+    if (replyId === null || this.closed) return;
+    const work = endedWork(this.agent.runMarks);
+    if (!work || this.workAnnounced.has(work.id)) return;
+    this.workAnnounced.add(work.id);
+    this.emit({ t: "work", id: replyId, ms: work.ms });
   }
 
   // One stream event; in: the event and the reply it belongs to, out: another reply id when the event moved the text on to a new message (a steer was taken).
@@ -649,13 +674,41 @@ export class Conversation {
       done: boolean;
       /** The person pressed Stop: what this sub agent does now is stopped, not failed. */
       stopping: boolean;
+      /** When it was sent to work: the time its row shows is measured from here to its answer. */
+      startedAt: number;
     }
   >();
   // What each settled background sub agent answered, by its call: a page that joins later reads it from here (the saved history still has the launch's answer).
   private settledCalls = new Map<
     string,
-    { status: "done" | "error" | "stopped"; text: string }
+    {
+      status: "done" | "error" | "stopped";
+      text: string;
+      durationMs: number;
+    }
   >();
+
+  // How long each background worker took, by its call, read from the SDK's saved task records (the page that reloads has no clock of its own). A finished record never changes, so it is
+  // read once; a call with no record is not looked for again.
+  private readonly workedMs = new Map<string, number>();
+  private readonly noRecord = new Set<string>();
+  private workerTime(callId: string): number | undefined {
+    const known = this.workedMs.get(callId);
+    if (known !== undefined || this.noRecord.has(callId)) return known;
+    try {
+      const store = BackgroundTaskStore.forSession(
+        this.sessionsDir,
+        this.agent.sessionId,
+      );
+      for (const [id, ms] of workerTimes(store.list()))
+        this.workedMs.set(id, ms);
+    } catch {
+      // No saved records (a stateless agent, an unreadable folder): the row simply shows no time.
+    }
+    const found = this.workedMs.get(callId);
+    if (found === undefined) this.noRecord.add(callId);
+    return found;
+  }
 
   // Waits, in the background, for the sub agent that a call started, and reports it when it settles. Nothing here blocks the conversation.
   private watchWorker(
@@ -670,6 +723,7 @@ export class Conversation {
       name: agentNameOfId(workerId),
       done: false,
       stopping: false,
+      startedAt: Date.now(),
     });
     this.agent.workers.wait(workerId).then(
       (done) => this.settleWorker(callId, done.error, done.text),
@@ -715,13 +769,16 @@ export class Conversation {
       this.emit({ t: "research_live", id: parked.replyId, key, live: null });
     }
     this.persistResearch(parked.reply);
-    this.settledCalls.set(callId, { status, text: answer });
+    // The row's time is how long the WHOLE work took (a research: minutes), not the launch call's own few milliseconds.
+    const durationMs = Math.max(0, Date.now() - parked.startedAt);
+    this.settledCalls.set(callId, { status, text: answer, durationMs });
     this.emit({
       t: "subagent_done",
       callId,
       replyId: parked.replyId,
       status,
       text: answer,
+      durationMs,
     });
     setTimeout(() => this.pushState(), 0);
   }
@@ -833,7 +890,10 @@ export class Conversation {
     );
     reply.tools.push(...started);
     if (started.some((call) => call.name === RESEARCH_TOOL)) {
-      this.research?.reset();
+      // Only a research that STARTS begins from nothing. A call made while one is still working is not a start: it is a steer (the call with the research's `id`) or is refused (one research at a
+      // time), and resetting then wipes what the running one stands on (its lead, its helper names and budgets): the lead's `wait_for_helpers` could no longer find it, and answered "The helpers
+      // could not be waited for" in a real chat where the person had asked for more while it worked.
+      if (!this.researchWorking()) this.research?.reset();
       reply.research = [];
     }
     this.emit({

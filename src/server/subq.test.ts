@@ -1,5 +1,6 @@
-import { describe, expect, test } from "bun:test";
-import { maxRequests, runLimits } from "./subq";
+import { describe, expect, spyOn, test } from "bun:test";
+import { telemetryBus } from "agent-accelerator";
+import { ensureSubq, maxRequests, runLimits, worthLogging } from "./subq";
 
 describe("the limits of one run", () => {
   test("the app's guard rails, with the SDK's own 5-minute request ceiling left alone", () => {
@@ -33,5 +34,42 @@ describe("how many requests may be in flight", () => {
     for (const bad of ["", "abc", "0", "-3", "2.5", "NaN"])
       expect(maxRequests({ SUBQ_MAX_REQUESTS: bad })).toBe(6);
     expect(maxRequests({ SUBQ_MAX_REQUESTS: "5000" })).toBe(64);
+  });
+});
+
+describe("what the server's log prints of the SDK's telemetry", () => {
+  test("warnings and errors are printed, except the stream_buffer_overflow noise; info events never are", () => {
+    expect(worthLogging({ level: "warn", code: "tool.call_blocked" })).toBe(
+      true,
+    );
+    expect(worthLogging({ level: "error", code: "agent.failed" })).toBe(true);
+    expect(
+      worthLogging({ level: "warn", code: "stream_buffer_overflow" }),
+    ).toBe(false);
+    expect(
+      worthLogging({ level: "error", code: "stream_buffer_overflow" }),
+    ).toBe(false);
+    expect(worthLogging({ level: "info", code: "tool.call_blocked" })).toBe(
+      false,
+    );
+    expect(worthLogging({ code: "no_level" })).toBe(false);
+  });
+
+  test("through the real telemetry bus: an overflow prints nothing, any other warning prints its line", () => {
+    ensureSubq();
+    const warn = spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      for (let i = 0; i < 50; i++)
+        telemetryBus.emitWarning(
+          "stream_buffer_overflow",
+          "[Agent Accelerator] stream anomaly: stream_buffer_overflow",
+        );
+      expect(warn).not.toHaveBeenCalled();
+      telemetryBus.emitWarning("something_else", "look at this");
+      expect(warn).toHaveBeenCalledTimes(1);
+      expect(warn).toHaveBeenCalledWith("[subq] something_else: look at this");
+    } finally {
+      warn.mockRestore();
+    }
   });
 });

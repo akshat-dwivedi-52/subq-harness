@@ -96,6 +96,8 @@ export interface HistoryOptions {
   research?: Readonly<Record<string, readonly ResearchActivity[]>>;
   /** How long each turn, tool call and run took (see timings.ts): put on the replies and calls, so a chat opened again shows the times it showed live. */
   times?: MessageTimes;
+  /** How long the background worker that a call started took (a research, a sub agent), by the call's id: asked only for a call whose answer is in the history. */
+  workerTime?: (callId: string) => number | undefined;
   /** Registers an image part and returns the `/api/attachment/<id>` path the browser fetches it from. */
   addImage?: (part: ContentPart) => string | undefined;
 }
@@ -187,6 +189,7 @@ export function historyToChat(
     if (!text && !thinking && !hidden && tools.length === 0) return;
     const saved = tools.flatMap((t) => options.research?.[t.id] ?? []);
     const turn = options.times?.turns.get(index);
+    const work = options.times?.work.get(index);
     out.push({
       role: "assistant",
       id: `h${index}`,
@@ -197,6 +200,7 @@ export function historyToChat(
       ...(hidden ? { thinkingHidden: true } : {}),
       ...(turn?.thinkingMs ? { thinkingMs: turn.thinkingMs } : {}),
       ...(turn ? { durationMs: turn.durationMs } : {}),
+      ...(work !== undefined ? { workMs: work } : {}),
       status: "done",
     });
   });
@@ -214,8 +218,10 @@ export function historyToChat(
     if (answer && call) {
       call.status = answer.status;
       call.result = answer.text;
-      // Launch duration (~2ms) is not the worker's run time; live `subagent_done` omits durationMs too.
-      delete call.durationMs;
+      // The launch call took ~2 ms: that is not the worker's time. Its own (from the SDK's task record) is, when it is known.
+      const worked = options.workerTime?.(callId);
+      if (worked !== undefined) call.durationMs = worked;
+      else delete call.durationMs;
     }
   }
   return out;

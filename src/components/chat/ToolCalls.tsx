@@ -65,13 +65,23 @@ const ToolRow = ({ call, research, live }: ToolItem) => {
     setWasRunning(running);
     if (isResearch) setOpen(running);
   }
-  // A tool that is waiting for the person's answer shows its question here, and opens by itself to do so.
+  // A tool that is waiting for the person's answer shows its question here, and opens by itself to do so. Once it is answered (allowed or refused) the row folds again: its request and its
+  // result are a click away. If the person opened or closed the row themselves meanwhile, it is theirs and stays as they left it.
   const { state } = useChat();
   const approval = state.approvals.find((a) => a.callId === call.id);
   const [asked, setAsked] = useState(false);
+  const [openedByQuestion, setOpenedByQuestion] = useState(false);
   if (asked !== (approval !== undefined)) {
     setAsked(approval !== undefined);
-    if (approval) setOpen(true);
+    if (approval) {
+      if (!open) {
+        setOpen(true);
+        setOpenedByQuestion(true);
+      }
+    } else if (openedByQuestion) {
+      setOpen(false);
+      setOpenedByQuestion(false);
+    }
   }
   const bodyId = `tool-${useId()}`;
   const { name, icon, query, actionId } = describeTool(call);
@@ -98,7 +108,10 @@ const ToolRow = ({ call, research, live }: ToolItem) => {
         className={`tool-head${open ? " open" : ""}`}
         aria-expanded={open}
         aria-controls={bodyId}
-        onClick={() => setOpen((o) => !o)}
+        onClick={() => {
+          setOpen((o) => !o);
+          setOpenedByQuestion(false);
+        }}
       >
         <Icon size={20} aria-hidden="true" />
         <span className="tool-name">{name}</span>

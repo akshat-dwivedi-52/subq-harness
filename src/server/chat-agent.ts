@@ -1,4 +1,4 @@
-// The Main Agent of one chat, built the one way the app builds it: the scheduling tools, the web tools (searching the web and reading a page: always on, nothing to switch), its own
+// The Main Agent of one chat, built the one way the app builds it: the scheduling tools, code mode (`run_code`, code-mode.ts), the web tools (searching the web and reading a page: always on, nothing to switch), its own
 // helpers (sub-agents it starts itself, helpers.ts) and, when a TinyFish key is set, the Research Agent as a tool. The chat registry uses this, and so do the measuring scripts (scripts/*.ts), so what they measure is what the app sends, not a lookalike.
 import type { Agent, ToolDefinition } from "agent-accelerator";
 import type { Project } from "@/lib/projects";
@@ -10,8 +10,10 @@ import {
 } from "@/lib/subagents";
 import { allowlist } from "./allowlist";
 import { denyAll, type Gate } from "./approvals";
+import { createCodeMode, TOOL_RETURNS } from "./code-mode";
 import { createFileTools } from "./files";
 import { helperSetup } from "./helpers";
+import { permissions } from "./permissions";
 import { createResearch, hearWorker, type Research } from "./research";
 import { scheduleTools } from "./schedule";
 import { createShellTool } from "./shell";
@@ -62,6 +64,7 @@ export function createChatAgent(
           gate,
           project.name,
           allowlist.forProject(project.id),
+          permissions,
         ),
       };
       look = createFileTools(project.path, {
@@ -78,10 +81,28 @@ export function createChatAgent(
   }
   // The sub agents of the Main Agent report to this tracker; the chat settles them through it (see Conversation).
   const subagents = createSubAgentTracker(onSubAgentStep);
+  const schedule = scheduleTools();
+  // Code mode: the model writes code that calls tools, in a REPL that keeps its variables. The code gets the READ-ONLY tools (the web, the clock, read_file in a project), never scheduling and
+  // never anything that changes a file or runs a command: those ask the person one call at a time, and a program making thirty of them would defeat that (see code-mode.ts). The web tools
+  // are given only to the default session, with read_file (the session that reads the computer's files reads them directly, under the hidden-places rules: `defaultOnly`); the clock goes to both.
+  const code = createCodeMode({
+    gate,
+    returns: TOOL_RETURNS,
+    ...(project && look.read_file ? { projectRoot: project.path } : {}),
+    tools: {
+      ...(schedule.get_datetime ? { get_datetime: schedule.get_datetime } : {}),
+    },
+    defaultOnly: {
+      ...(look.read_file ? { read_file: look.read_file } : {}),
+      ...(web.web_search ? { web_search: web.web_search } : {}),
+      ...(web.web_fetch ? { web_fetch: web.web_fetch } : {}),
+    },
+  });
   const tools = {
-    ...scheduleTools(),
+    ...schedule,
     ...web,
     ...files,
+    ...code.tools,
     // The research tool is not here: the Main Agent is told of it only while Deep research is switched on (`research.enable`, see Conversation.send).
   };
   const agent = createAgent(
@@ -90,6 +111,12 @@ export function createChatAgent(
     // The Main Agent's helpers get the same web tool objects (one search pace for the chat), never the scheduling tools.
     helperSetup(web, subagents, look),
   );
+  // The REPL sessions are processes: they end with the chat (the SDK closes an agent when the chat is deleted or idle for 30 minutes).
+  const closeAgent = agent.close.bind(agent);
+  agent.close = (...args: Parameters<typeof agent.close>) => {
+    code.close();
+    return closeAgent(...args);
+  };
   research?.attach(agent);
   if (onLive) hearSubAgents(agent, onLive);
   return { agent, research, subagents };

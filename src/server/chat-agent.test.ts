@@ -6,8 +6,11 @@ import { setConfigs } from "agent-accelerator";
 import { createSubAgentTracker } from "@/lib/subagents";
 import { createChatAgent } from "./chat-agent";
 import { helperSetup, SUBAGENT_LIMITS } from "./helpers";
+import { sandboxStatus } from "./sandbox";
 
 beforeAll(() => setConfigs({ values: { catalog_refresh: "off" } }));
+
+const real = await sandboxStatus();
 
 const saved = process.env.TINYFISH_API_KEY;
 afterEach(() => {
@@ -267,4 +270,133 @@ describe("a chat in a project", () => {
     expect(Object.keys(agent.tools)).not.toContain("read_file");
     agent.close();
   });
+});
+
+describe("code mode in a chat", () => {
+  const folder = () =>
+    fs.mkdtempSync(path.join(os.tmpdir(), "subq-chat-code-"));
+
+  test("the Main Agent can write programs, and they can call only tools that change nothing", () => {
+    process.env.TINYFISH_API_KEY = "test-key";
+    const { agent } = createChatAgent("test-code-tools");
+    const run = agent.tools.run_code;
+    expect(run).toBeDefined();
+    const text = run?.description ?? "";
+    for (const callable of ["web_search(", "web_fetch(", "get_datetime("])
+      expect(text).toContain(callable);
+    // not the scheduling tool (a page must not be able to make something get scheduled), and nothing that changes files or runs commands
+    for (const never of [
+      "scheduled_actions",
+      "write_file",
+      "edit_file",
+      "bash(",
+      "read_file(",
+    ])
+      expect(text).not.toContain(never);
+    expect(text).not.toContain("deep-research");
+    agent.close();
+  });
+
+  test("in a project a program may read files, still never change them or run commands", () => {
+    process.env.TINYFISH_API_KEY = "test-key";
+    const dir = folder();
+    const { agent } = createChatAgent(
+      "test-code-project",
+      undefined,
+      undefined,
+      undefined,
+      { id: "p-code-1234", name: "demo", path: dir, createdAt: 1 },
+    );
+    const text = agent.tools.run_code?.description ?? "";
+    expect(text).toContain("read_file(");
+    for (const never of [
+      "write_file",
+      "edit_file",
+      "bash(",
+      "scheduled_actions",
+    ])
+      expect(text).not.toContain(never);
+    agent.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  test("without a TinyFish key a program still has the page fetcher, and no search", () => {
+    delete process.env.TINYFISH_API_KEY;
+    const { agent } = createChatAgent("test-code-nokey");
+    const text = agent.tools.run_code?.description ?? "";
+    expect(text).toContain("web_fetch(");
+    expect(text).not.toContain("web_search(");
+    agent.close();
+  });
+
+  test("sub agents have no code mode: a page they read must not be able to make them run programs", () => {
+    process.env.TINYFISH_API_KEY = "test-key";
+    const { agent } = createChatAgent("test-code-sub");
+    expect(Object.keys(agent.dynamicSubagents?.tools ?? {})).not.toContain(
+      "run_code",
+    );
+    expect(agent.tools.subagents?.description).not.toContain("run_code");
+    agent.close();
+  });
+});
+
+describe("the REPL of a chat", () => {
+  const ctx = {
+    toolCallId: "call-1",
+    log() {},
+    stop(reason: string): never {
+      throw new Error(reason);
+    },
+  };
+
+  test("the manual says what each session has: the web functions in the default one, only the offline ones in the one that reads files", () => {
+    process.env.TINYFISH_API_KEY = "test-key";
+    const { agent } = createChatAgent("test-repl-manual");
+    const text = agent.tools.run_code?.description ?? "";
+    expect(text).toContain("web_search(args");
+    expect(text).toContain("where `tools` has only get_datetime");
+    expect(text).toContain("the home folder");
+    agent.close();
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "subq-chat-repl-"));
+    const inProject = createChatAgent(
+      "test-repl-manual-project",
+      undefined,
+      undefined,
+      undefined,
+      { id: "p-repl-1234", name: "demo", path: dir, createdAt: 1 },
+    );
+    const projectText = inProject.agent.tools.run_code?.description ?? "";
+    // in a project read_file is declared (for the default session), and still not in the one that reads files directly
+    expect(projectText).toContain("read_file(args");
+    expect(projectText).toContain("where `tools` has only get_datetime");
+    expect(projectText).toContain("the project folder");
+    inProject.agent.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  (real.sandboxed ? test : test.skip)(
+    "closing the chat's agent ends its REPL process and removes its folder",
+    async () => {
+      process.env.TINYFISH_API_KEY = "test-key";
+      await Bun.sleep(300);
+      const before = new Set(
+        fs.readdirSync(os.tmpdir()).filter((n) => n.startsWith("subq-code-")),
+      );
+      const { agent } = createChatAgent("test-repl-close");
+      const run = agent.tools.run_code;
+      expect(
+        await run?.execute({ code: "var kept = 21; kept * 2" }, ctx),
+      ).toContain("Value:\n42");
+      // a second call in the same chat sees what the first one defined
+      expect(await run?.execute({ code: "kept" }, ctx)).toContain("Value:\n21");
+      const mine = fs
+        .readdirSync(os.tmpdir())
+        .filter((n) => n.startsWith("subq-code-") && !before.has(n));
+      expect(mine).toHaveLength(1);
+      agent.close();
+      await Bun.sleep(500);
+      expect(fs.readdirSync(os.tmpdir())).not.toContain(mine[0]);
+    },
+    20_000,
+  );
 });

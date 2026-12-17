@@ -1,16 +1,16 @@
 "use client";
 
 import "@/styles/sidebar.css";
-import { Folder, Plus, Search, Trash2, X } from "lucide-react";
+import { Plus, Search, Trash2, X } from "lucide-react";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { groupChats } from "@/lib/chats";
-import type { Project } from "@/lib/projects";
+import { type Project, pickProject } from "@/lib/projects";
 import "@/styles/projects.css";
 import Brand from "../Brand";
-import AgentIcon from "../chat/AgentIcon";
 import { useChat } from "../chat/ChatProvider";
 import { useStartChat } from "../chat/useStartChat";
+import FolderIcon from "../FolderIcon";
 import MaskIcon from "../MaskIcon";
 import ChatRow from "./ChatRow";
 import ProjectDialog from "./ProjectDialog";
@@ -80,7 +80,7 @@ const ProjectRow = ({
         onClick={onSelect}
       >
         <span className="proj-icon" aria-hidden="true">
-          <Folder size={14} strokeWidth={1.75} />
+          <FolderIcon size={16} />
         </span>
         <span className="proj-name">{project.name}</span>
       </button>
@@ -110,6 +110,12 @@ const Sidebar = () => {
     removeProject,
   } = useChat();
   const [adding, setAdding] = useState(false);
+  // "Agentic Chat" is no project, "Agentic Project" is one: the switch is just the selected project, so it follows an opened chat, a reload and a removed project by itself.
+  const mode = projectId ? "project" : "chat";
+  const lastProject = useRef<string | null>(null);
+  useEffect(() => {
+    if (projectId) lastProject.current = projectId;
+  }, [projectId]);
   const open = useSidebarOpen();
   const [query, setQuery] = useState("");
   const searchInput = useRef<HTMLInputElement>(null);
@@ -155,11 +161,14 @@ const Sidebar = () => {
     // From the Scheduled page, choosing where to work goes back to the chat.
     if (onSchedule) router.push("/");
   };
+  // The Project side: back to the project the person was in (or the likeliest one); with no project yet, ask for a folder, and the switch moves over once one is added.
+  const goProject = () => {
+    const target = pickProject(projects, chats, lastProject.current);
+    if (target) choose(target);
+    else setAdding(true);
+  };
   // `Date.now()` is read when the list changes, not on every render.
   const groups = groupChats(shown, chatsReady ? Date.now() : 0);
-  const activeProject = projectId
-    ? projects.find((p) => p.id === projectId)
-    : undefined;
 
   return (
     <>
@@ -227,47 +236,60 @@ const Sidebar = () => {
           </div>
         </div>
 
-        <section className="side-projects" aria-label="Projects">
-          <div className="side-projects-head">
-            <h3>Projects</h3>
+        <section className="side-projects" aria-label="Chats or projects">
+          {/* The switch: two equal halves on a track, a thumb slides to the chosen one (it is not animated until the page has settled, or a remembered project would slide in on every load). */}
+          <fieldset
+            className="side-mode"
+            aria-label="Where chats work"
+            data-mode={mode}
+            data-animate={chatsReady ? "" : undefined}
+          >
+            <span className="side-mode-thumb" aria-hidden="true" />
             <button
               type="button"
-              className="side-projects-add"
-              aria-label="Add a project"
-              title="Add a project: a folder the agent can work in"
-              onClick={() => setAdding(true)}
+              aria-pressed={mode === "chat"}
+              title="Chats that are not tied to a folder: web, deep research and sub agents"
+              onClick={() => choose(null)}
             >
-              <Plus size={14} strokeWidth={2} aria-hidden="true" />
+              Agentic Chat
             </button>
-          </div>
-          <ul>
-            <li className="proj-row">
-              <button
-                type="button"
-                className="proj-select"
-                aria-pressed={projectId === null}
-                title="Agentic chats outside any project: web, deep research, and sub-agents without local file access"
-                onClick={() => choose(null)}
-              >
-                <span className="proj-icon" aria-hidden="true">
-                  <AgentIcon size={14} />
-                </span>
-                <span className="proj-name">Agentic Chat</span>
-              </button>
-            </li>
-            {projects.map((project) => (
-              <ProjectRow
-                key={project.id}
-                project={project}
-                selected={project.id === projectId}
-                onSelect={() => choose(project.id)}
-                onForget={() => void removeProject(project.id)}
-              />
-            ))}
-          </ul>
+            <button
+              type="button"
+              aria-pressed={mode === "project"}
+              title="Chats that work inside a folder on this computer (every change asks first)"
+              onClick={goProject}
+            >
+              Agentic Project
+            </button>
+          </fieldset>
+          {mode === "project" && (
+            <>
+              <div className="side-projects-head">
+                <h3>Projects</h3>
+                <button
+                  type="button"
+                  className="side-projects-add"
+                  aria-label="Add a project"
+                  title="Add a project: a folder the agent can work in"
+                  onClick={() => setAdding(true)}
+                >
+                  <Plus size={14} strokeWidth={2} aria-hidden="true" />
+                </button>
+              </div>
+              <ul>
+                {projects.map((project) => (
+                  <ProjectRow
+                    key={project.id}
+                    project={project}
+                    selected={project.id === projectId}
+                    onSelect={() => choose(project.id)}
+                    onForget={() => void removeProject(project.id)}
+                  />
+                ))}
+              </ul>
+            </>
+          )}
         </section>
-
-        <div className="sidebar-divider" aria-hidden="true" />
 
         <nav className="chat-scroll" aria-label="Saved chats">
           {!chatsReady && (
@@ -311,31 +333,6 @@ const Sidebar = () => {
             </section>
           ))}
         </nav>
-
-        <footer
-          className="sidebar-foot"
-          title={
-            activeProject
-              ? `Working in ${activeProject.path}`
-              : "Agentic chats outside any project have no local file or shell access"
-          }
-        >
-          <span className="sidebar-scope">
-            {activeProject ? (
-              <Folder size={13} strokeWidth={1.75} aria-hidden="true" />
-            ) : (
-              <AgentIcon size={13} />
-            )}
-            <span>
-              {activeProject ? activeProject.name : "Agentic Chat · Sandboxed"}
-            </span>
-          </span>
-          {chatsReady && (
-            <span className="sidebar-count">
-              {scoped.length} {scoped.length === 1 ? "chat" : "chats"}
-            </span>
-          )}
-        </footer>
       </aside>
       {adding && <ProjectDialog onClose={() => setAdding(false)} />}
     </>

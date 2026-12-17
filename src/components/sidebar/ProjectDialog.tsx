@@ -1,11 +1,12 @@
 "use client";
 
-import { ArrowUp, Folder, X } from "lucide-react";
+import { ArrowUp, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type { Browse } from "@/lib/projects";
 import "@/styles/projects.css";
 import { useChat } from "../chat/ChatProvider";
+import FolderIcon from "../FolderIcon";
 
 /**
  * "Add a project": a folder of this computer the Main Agent may read and change. A browser cannot hand a page a real path, so the folders are listed by the server: click through to the
@@ -165,7 +166,7 @@ const ProjectDialog = ({ onClose }: { onClose: () => void }) => {
           {view?.folders.map((folder) => (
             <li key={folder.path}>
               <button type="button" onClick={() => void go(folder.path)}>
-                <Folder size={16} aria-hidden="true" />
+                <FolderIcon size={16} />
                 <span>{folder.name}</span>
               </button>
             </li>

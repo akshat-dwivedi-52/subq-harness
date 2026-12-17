@@ -13,3 +13,11 @@ export function writeJsonAtomic(
   fs.writeFileSync(tmp, `${text}\n`, { mode: 0o600 });
   fs.renameSync(tmp, file);
 }
+
+/** Writes a text file atomically the same way (same-directory temp file `0600`, rename, parent folders `0700`): a reader sees the old text or the new, never half of it. */
+export function writeTextAtomic(file: string, text: string): void {
+  fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
+  const tmp = `${file}.${process.pid}.tmp`;
+  fs.writeFileSync(tmp, text, { mode: 0o600 });
+  fs.renameSync(tmp, file);
+}

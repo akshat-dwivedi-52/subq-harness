@@ -1,6 +1,6 @@
 {
   "name": "subq-harness",
-  "version": "0.1.0",
+  "version": "0.5.0",
   "private": true,
   "scripts": {
     "dev": "next dev",
@@ -12,7 +12,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "agent-accelerator": "1.5.0",
+    "agent-accelerator": "1.6.0",
     "katex": "^0.19.1",
     "lucide-react": "^1.89.0",
     "next": "16.5.1",

@@ -298,7 +298,8 @@ describe("a chat that can do deep research", () => {
     for (const home of logHomes.splice(0))
       fs.rmSync(home, { recursive: true, force: true });
   });
-  function researchChat(wait?: Promise<void>) {
+  // `wait` holds the helpers' searches; `holdLead` holds the LEAD between starting its helpers and waiting for them (a real lead spends minutes there, and a person can steer in that gap).
+  function researchChat(wait?: Promise<void>, holdLead?: Promise<void>) {
     const home = fs.mkdtempSync(path.join(os.tmpdir(), "subq-conv-research-"));
     logHomes.push(home);
     const log = createResearchLog(home);
@@ -310,6 +311,20 @@ describe("a chat that can do deep research", () => {
           const hasResult = req.body.messages.some(
             (m: { role: string }) => m.role === "tool",
           );
+          if (
+            holdLead &&
+            sys.includes("ROLE:LEAD") &&
+            hasResult &&
+            !JSON.stringify(req.body.messages).includes("hold.test") &&
+            !JSON.stringify(req.body.messages).includes(
+              "Every helper has answered",
+            )
+          )
+            return {
+              toolCalls: [
+                { name: "web_search", arguments: { query: "lead-hold" } },
+              ],
+            };
           // the lead waits for its helpers before it writes (they run in the background)
           if (
             sys.includes("ROLE:LEAD") &&
@@ -321,6 +336,22 @@ describe("a chat that can do deep research", () => {
             return { toolCalls: [{ name: "wait_for_helpers", arguments: {} }] };
           if (sys.includes("ROLE:MAIN")) {
             seenByMain.push(req.lastUserText);
+            // "steer it": the person asks for more while the research works, and the Main Agent passes it on with the research's id
+            if (req.lastUserText === "steer it") {
+              if (req.body.messages.at(-1)?.role === "tool")
+                return "Passed on.";
+              const id = /\[worker ([^\]\s]+)\] started/.exec(
+                JSON.stringify(req.body.messages),
+              )?.[1];
+              return {
+                toolCalls: [
+                  {
+                    name: RESEARCH_TOOL,
+                    arguments: { task: "also cover pricing", id },
+                  },
+                ],
+              };
+            }
             return hasResult
               ? "Here is what it found."
               : {
@@ -366,7 +397,11 @@ describe("a chat that can do deep research", () => {
       name: "web_search",
       description: "s",
       input: z.object({ query: z.string() }),
-      execute: async () => {
+      execute: async ({ query }) => {
+        if (query === "lead-hold") {
+          await holdLead;
+          return { results: [{ url: "https://hold.test" }] };
+        }
         await wait;
         return { results: [{ url: "https://x.test" }] };
       },
@@ -597,6 +632,61 @@ describe("a chat that can do deep research", () => {
     expect(agent.tools[RESEARCH_TOOL]).toBeDefined();
     conversation.stop();
     await until(events, () => settled(events));
+  });
+
+  test("steering a running research (a call with its id) does not reset it: the lead that was steered while it was between starting its helpers and waiting for them is still found by wait_for_helpers, and brings its report in", async () => {
+    let openHelpers!: () => void;
+    const helpers = new Promise<void>((resolve) => {
+      openHelpers = resolve;
+    });
+    let openLead!: () => void;
+    const lead = new Promise<void>((resolve) => {
+      openLead = resolve;
+    });
+    const { conversation, events, research } = researchChat(helpers, lead);
+    // count the resets: one belongs to starting the research, none to steering it
+    let resets = 0;
+    const reset = research.reset.bind(research);
+    research.reset = () => {
+      resets++;
+      reset();
+    };
+    conversation.send({
+      text: "q",
+      prompt: "q",
+      attachments: [],
+      research: true,
+    });
+    // the lead has started its helper and is now holding, before its wait
+    await until(events, () =>
+      events.some(
+        (e) =>
+          e.t === "research" &&
+          e.activity.by === "lead" &&
+          e.activity.label === "lead-hold",
+      ),
+    );
+    await until(events, () => events.some((e) => e.t === "state" && !e.busy));
+    expect(resets).toBe(1);
+    const idle = events.filter((e) => e.t === "state" && !e.busy).length;
+    // the person asks for more while it works: the Main Agent passes it on with the research's id
+    conversation.send({
+      text: "steer it",
+      prompt: "steer it",
+      attachments: [],
+    });
+    await until(
+      events,
+      () => events.filter((e) => e.t === "state" && !e.busy).length > idle,
+    );
+    expect(resets).toBe(1);
+    // now the lead goes on to wait for its helper, which finishes
+    openLead();
+    openHelpers();
+    await until(events, () => settled(events));
+    const end = events.find((e) => e.t === "subagent_done");
+    expect(end).toMatchObject({ status: "done" });
+    expect(end && "text" in end ? end.text : "").toContain("## Summary");
   });
 
   test("a chat with no research saves nothing", async () => {
@@ -857,7 +947,13 @@ describe("a chat whose Main Agent starts sub agents of its own", () => {
       fs.rmSync(home, { recursive: true, force: true });
   });
   function subAgentChat(
-    options: { wait?: Promise<void>; names?: string[]; callId?: string } = {},
+    options: {
+      wait?: Promise<void>;
+      names?: string[];
+      callId?: string;
+      /** Where the agent saves its session (and so its records of background work); without it nothing is saved. */
+      sessionsDir?: string;
+    } = {},
   ) {
     const names = options.names ?? ["angle"];
     const home = fs.mkdtempSync(path.join(os.tmpdir(), "subq-conv-subagents-"));
@@ -925,6 +1021,7 @@ describe("a chat whose Main Agent starts sub agents of its own", () => {
       name: MAIN_AGENT_NAME,
       instructions: "ROLE:MAIN",
       tools: { web_search },
+      ...(options.sessionsDir ? { persist: { dir: options.sessionsDir } } : {}),
       ...setup,
       dynamicSubagents: {
         ...setup.dynamicSubagents,
@@ -937,6 +1034,10 @@ describe("a chat whose Main Agent starts sub agents of its own", () => {
       { recordMessage() {}, touch() {} },
       undefined,
       log,
+      undefined,
+      undefined,
+      undefined,
+      options.sessionsDir,
     );
     sink.step = (a) => conversation.subAgentStep(a);
     // as the app does: what a sub agent says is taken from its call, not from the run's stream (the run is over when it is still working)
@@ -1001,6 +1102,115 @@ describe("a chat whose Main Agent starts sub agents of its own", () => {
       expect(typeof (end.t === "assistant_end" && end.durationMs)).toBe(
         "number",
       );
+  });
+
+  test("a task that took several runs says how long the WHOLE of it took on the reply that ends it (SDK 1.6.0 `timing.work`), once, and a reloaded chat says it too", async () => {
+    let open!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      open = resolve;
+    });
+    const { conversation, events, agent } = subAgentChat({ wait: gate });
+    conversation.send({ text: "go", prompt: "go", attachments: [] });
+    // the run that started the sub agent is over in a moment; the sub agent is still working
+    await waitFor(events, () => isRunEnded(events));
+    expect(events.some((e) => e.t === "work")).toBe(false);
+    await Bun.sleep(400);
+    open();
+    await waitFor(events, () => isDone(events));
+    await waitFor(events, () => events.some((e) => e.t === "work"));
+    const works = events.filter(
+      (e): e is Extract<ServerEvent, { t: "work" }> => e.t === "work",
+    );
+    expect(works).toHaveLength(1);
+    const ends = events.filter(
+      (e): e is Extract<ServerEvent, { t: "assistant_end" }> =>
+        e.t === "assistant_end",
+    );
+    const last = ends[ends.length - 1];
+    // it goes to the reply that ended the task, and covers the time the sub agent was working, which the first run's own turn does not
+    expect(works[0]?.id).toBe(last?.id);
+    const first = ends[0];
+    expect(works[0]?.ms).toBeGreaterThanOrEqual(400);
+    expect(works[0]?.ms).toBeGreaterThan((first?.durationMs ?? 0) + 300);
+    // and after a reload the same figure comes with the history
+    const reloaded = new Conversation(
+      "test-subagents-reloaded",
+      agent,
+      { recordMessage() {}, touch() {} },
+      undefined,
+      createResearchLog(fs.mkdtempSync(path.join(os.tmpdir(), "subq-w-"))),
+    ).snapshot();
+    const withWork = reloaded.messages.filter(
+      (m) => m.role === "assistant" && m.workMs !== undefined,
+    );
+    expect(withWork).toHaveLength(1);
+    expect(withWork[0] && "workMs" in withWork[0] && withWork[0].workMs).toBe(
+      works[0]?.ms,
+    );
+  });
+
+  test("a background sub agent's row says how long IT worked (not the ~2 ms its launch call took): live when it answers, and again after a reload", async () => {
+    let open!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      open = resolve;
+    });
+    const sessionsDir = fs.mkdtempSync(path.join(os.tmpdir(), "subq-s-"));
+    homes.push(sessionsDir);
+    const { conversation, events, agent, log } = subAgentChat({
+      wait: gate,
+      sessionsDir,
+    });
+    conversation.send({ text: "go", prompt: "go", attachments: [] });
+    await waitFor(events, () => isRunEnded(events));
+    const { calls } = spawnCall(events);
+    const callId = calls[0]?.id ?? "";
+    const callOf = (snapshot: ReturnType<Conversation["snapshot"]>) =>
+      snapshot.messages
+        .flatMap((m) => (m.role === "assistant" ? (m.tools ?? []) : []))
+        .find((t) => t.id === callId);
+    // while it works the row has NO time (the launch call's own milliseconds are not it), also for a page that opens now
+    expect(callOf(conversation.snapshot())?.status).toBe("running");
+    expect(callOf(conversation.snapshot())?.durationMs).toBeUndefined();
+    await Bun.sleep(400);
+    open();
+    await waitFor(events, () => isDone(events));
+    const done = events.find(
+      (e): e is Extract<ServerEvent, { t: "subagent_done" }> =>
+        e.t === "subagent_done",
+    );
+    expect(done?.durationMs).toBeGreaterThanOrEqual(400);
+    // a page that joins now reads it from the hub
+    expect(callOf(conversation.snapshot())?.durationMs).toBe(done?.durationMs);
+    // and a chat opened again (a conversation that has not seen it happen) reads it from the SDK's saved record of the work
+    await waitFor(events, () => events.some((e) => e.t === "state" && !e.busy));
+    const reloaded = new Conversation(
+      "test-subagents-reloaded",
+      agent,
+      { recordMessage() {}, touch() {} },
+      undefined,
+      log,
+      undefined,
+      undefined,
+      undefined,
+      sessionsDir,
+    ).snapshot();
+    const took = callOf(reloaded)?.durationMs;
+    expect(took).toBeGreaterThanOrEqual(400);
+    // the hub's clock and the SDK's differ by a few milliseconds, never by more
+    expect(Math.abs((took ?? 0) - (done?.durationMs ?? 0))).toBeLessThan(250);
+    // a chat that saves nothing has no record: no time, and no crash
+    const unsaved = new Conversation(
+      "test-subagents-unsaved",
+      agent,
+      { recordMessage() {}, touch() {} },
+      undefined,
+      log,
+      undefined,
+      undefined,
+      undefined,
+      path.join(sessionsDir, "nowhere"),
+    ).snapshot();
+    expect(callOf(unsaved)?.durationMs).toBeUndefined();
   });
 
   test("what a background sub agent says as it works reaches the page under its call's id, after the run that started it has ended, and goes when it has answered", async () => {

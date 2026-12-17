@@ -67,15 +67,15 @@ export function getConversation(
           : undefined
         : (saved ?? undefined);
     const project = wanted ? projects.get(wanted) : undefined;
-    // Only a chat in a project has tools that change things, so only it has questions to ask.
-    const approvals = project ? createApprovals() : undefined;
+    // Every chat can have a question to ask: a project chat's changes to files and commands, and code mode in any chat (a program that would run with no sandbox needs the person's yes).
+    const approvals = createApprovals();
     const { agent, research, subagents } = createChatAgent(
       id,
       (activity) => sink.push(activity),
       (key, live) => sink.live(key, live),
       (activity) => sink.step(activity),
       project,
-      approvals?.gate,
+      approvals.gate,
     );
     conversation = new Conversation(
       id,

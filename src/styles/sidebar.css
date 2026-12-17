@@ -1,4 +1,4 @@
-/* The shell: a slim icon RAIL that is always there, a modern PANEL (brand, quick new chat, search, projects, chats, workspace footer) beside it,
+/* The shell: a slim icon RAIL that is always there, a modern PANEL (brand, quick new chat, search, projects, chats) beside it,
    and the page on a rounded card to their right (.stage in theme.css). */
 
 /* Dark theme, rail and panel only: a softly dimmed white so it is not glaring on the near-black shell; pure white on hover */
@@ -325,20 +325,12 @@
   background-color: var(--c-hover-strong);
 }
 
-/* Crisp hairline between Projects and Saved Chats */
-.sidebar-divider {
-  height: 1px;
-  flex-shrink: 0;
-  margin: 0 12px 4px;
-  background-color: var(--c-shell-line);
-}
-
 /* The list scrolls on its own; soft edge fade keeps rows from hard-clipping */
 .chat-scroll {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
-  padding: 6px 4px 16px 10px;
+  padding: 0 3px 12px 10px;
   scrollbar-gutter: stable;
   -webkit-mask-image: linear-gradient(
     to bottom,
@@ -380,24 +372,26 @@
   }
 }
 
-/* Pinned, Today, Yesterday...: tracked uppercase micro-labels */
-.chat-group h3 {
-  margin: 16px 0 6px;
-  padding: 0 10px;
-  font-size: 11px;
-  font-weight: 600;
+/* The labels of the lower half (Projects, Pinned, Today, Yesterday...): small, quiet, sentence case. */
+:is(.side-projects-head, .chat-group) h3 {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 500;
   line-height: 16px;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
   color: var(--ui-muted);
 }
 
+.chat-group h3 {
+  margin: 14px 0 4px;
+  padding: 0 10px;
+}
+
 .chat-group:first-child h3 {
-  margin-top: 6px;
+  margin-top: 8px;
 }
 
 .chat-group ul {
-  gap: 2px;
+  gap: 1px;
   margin: 0;
   padding: 0;
   display: grid;
@@ -405,16 +399,16 @@
   grid-template-columns: minmax(0, 1fr);
 }
 
-/* A chat is a clean 34px card-row with 9px corners and a crisp active state */
+/* A chat is a flat 32px row: its title starts on the same left edge as the labels and the project icons, and the open one is a tint (the same as the selected project), nothing more. */
 .chat-row {
   margin: 0;
   position: relative;
 }
 
 .chat-open {
-  gap: 7px;
   width: 100%;
-  height: 34px;
+  height: 32px;
+  border: none;
   display: flex;
   cursor: pointer;
   font-size: 13.5px;
@@ -422,28 +416,19 @@
   text-align: left;
   position: relative;
   align-items: center;
-  border-radius: 9px;
+  border-radius: 8px;
   color: var(--c-text);
   background-color: transparent;
-  border: 1px solid transparent;
-  /* The title starts 12px in: 2px clear of the active mark (left: 5px, 2.5px wide) instead of touching it. */
-  padding: 0 32px 0 12px;
+  padding: 0 32px 0 10px;
   font-family: var(--font-geist-sans), system-ui, sans-serif;
   transition:
     color 0.12s ease,
-    background-color 0.12s ease,
-    border-color 0.12s ease,
-    box-shadow 0.12s ease;
+    background-color 0.12s ease;
 }
 
 .chat-open:focus-visible {
   outline: none;
   box-shadow: inset 0 0 0 1.5px var(--c-focus-ring);
-}
-
-.chat-pin {
-  flex-shrink: 0;
-  color: var(--ui-muted);
 }
 
 .chat-title {
@@ -460,38 +445,15 @@
   background-color: var(--c-hover);
 }
 
-.chat-open[aria-current="page"] {
-  font-weight: 500;
+.chat-open[aria-current="page"],
+.chat-row:hover .chat-open[aria-current="page"] {
   color: var(--c-text-hover);
-  background-color: var(--c-surface);
-  border-color: var(--c-card-line);
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
-}
-
-:root[data-theme="dark"] .chat-open[aria-current="page"] {
   background-color: var(--c-hover-strong);
-  box-shadow: none;
-}
-
-.chat-open[aria-current="page"]::before {
-  content: "";
-  /* 2px further from the row's left edge than the text inset, so the bar reads as a mark beside the title, not on its edge. */
-  left: 5px;
-  top: 8px;
-  bottom: 8px;
-  width: 2.5px;
-  position: absolute;
-  border-radius: 99px;
-  background-color: var(--c-text);
-}
-
-.chat-open[aria-current="page"] .chat-pin {
-  color: var(--c-text);
 }
 
 /* The dots: shown on hover, on focus, while their menu is open, and always on touch screens */
 .chat-menu-btn {
-  top: 5px;
+  top: 4px;
   right: 4px;
   width: 24px;
   height: 24px;
@@ -580,12 +542,12 @@
 
 .chat-rename {
   width: 100%;
-  height: 34px;
+  height: 32px;
   outline: none;
   font-size: 13.5px;
   line-height: 20px;
-  padding: 0 10px 0 9px;
-  border-radius: 9px;
+  padding: 0 10px;
+  border-radius: 8px;
   color: var(--c-text);
   background-color: var(--c-surface);
   border: 1px solid var(--ui-muted);
@@ -594,7 +556,7 @@
 }
 
 .chat-empty {
-  margin: 16px 10px;
+  margin: 14px 10px;
   font-size: 13px;
   line-height: 20px;
   color: var(--ui-muted);
@@ -622,43 +584,6 @@
 }
 .chat-skeleton i:nth-child(4) {
   width: 60%;
-}
-
-/* Workspace scope footer anchored at the bottom of the panel */
-.sidebar-foot {
-  gap: 8px;
-  height: 38px;
-  display: flex;
-  flex-shrink: 0;
-  padding: 0 14px;
-  font-size: 12px;
-  line-height: 18px;
-  align-items: center;
-  justify-content: space-between;
-  color: var(--ui-muted);
-  border-top: 1px solid var(--c-shell-line);
-}
-
-.sidebar-scope {
-  gap: 6px;
-  min-width: 0;
-  display: flex;
-  align-items: center;
-}
-
-.sidebar-scope svg {
-  flex-shrink: 0;
-}
-
-.sidebar-scope span {
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-
-.sidebar-count {
-  flex-shrink: 0;
-  font-variant-numeric: tabular-nums;
 }
 
 /* The row menu is placed in the page (a portal), above the sidebar */

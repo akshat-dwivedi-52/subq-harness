@@ -140,6 +140,11 @@ export interface AssistantMessage {
   error?: string;
   /** How long this turn took (its model request to the end of its tools), for the footer of a finished reply. */
   durationMs?: number;
+  /**
+   * Only on the reply that ENDS a task that took several runs (a research or a sub agent worked in the background): how long the whole task took, from the first prompt to this answer, in
+   * wall-clock time ("Worked for 6m 52s"). `durationMs` is still this one turn. Arrives with the reply on a reload, and as a `work` event when it is known live.
+   */
+  workMs?: number;
 }
 
 export type ChatMessage = UserMessage | AssistantMessage;
@@ -208,6 +213,8 @@ export type ServerEvent =
       replyId: string;
       status: "done" | "error" | "stopped";
       text: string;
+      /** How long it worked, from the call that started it to its answer (not the ~2 ms the launch call took). */
+      durationMs: number;
     }
   /** What a running agent of the research is saying changed (`live` null: it said all it will). `key` is a helper's start row id, or the research call's id for the Research Agent. */
   | { t: "research_live"; id: string; key: string; live: ResearchLive | null }
@@ -235,6 +242,8 @@ export type ServerEvent =
     }
   | { t: "metrics"; metrics: Metrics | null; context: ContextMeter }
   | { t: "state"; busy: boolean }
+  /** The task that ended with this reply took `ms` in all (see `AssistantMessage.workMs`). Sent when the run that ended it is over, since only then is the SDK's figure final. */
+  | { t: "work"; id: string; ms: number }
   /** This conversation was deleted (from another tab): leave it. */
   | { t: "deleted" };
 

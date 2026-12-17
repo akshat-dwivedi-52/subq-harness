@@ -105,6 +105,15 @@
   box-sizing: border-box;
 }
 
+/* No browser focus outline on anything: the person finds the default white ring ugly, so a tab or a click leaves none. (An author rule beats the browser's own `:focus-visible` outline whatever its
+   specificity; an element that sets an outline of its own with a more specific selector must set none itself, see the rules that did.) The soft rings some controls draw with box-shadow are
+   separate and stay. */
+*,
+*::before,
+*::after {
+  outline: none;
+}
+
 html,
 body {
   margin: 0;

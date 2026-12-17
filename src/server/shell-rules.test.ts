@@ -2,7 +2,8 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { AUTO_PROGRAMS, classifyCommand } from "./shell-rules";
+import { derivePrefix } from "./permission-rules";
+import { AUTO_PROGRAMS, classifyCommand, READ_ONLY } from "./shell-rules";
 
 let base = "";
 let root = "";
@@ -141,7 +142,6 @@ describe("commands that ask", () => {
       "cp a b",
       "touch x",
       "mkdir x",
-      "sed -n 1p package.json",
       "awk '{print}' package.json",
       "xargs ls",
       "sh -c ls",
@@ -343,7 +343,6 @@ describe("the list", () => {
       "rm",
       "mv",
       "cp",
-      "sed",
       "awk",
       "xargs",
       "sh",
@@ -360,5 +359,87 @@ describe("the list", () => {
     ])
       expect(AUTO_PROGRAMS).not.toContain(bad);
     expect(AUTO_PROGRAMS.length).toBeLessThan(60);
+  });
+});
+
+describe("sed", () => {
+  test("the plain forms an agent uses to read a file run without asking: print a range, a line, the last line, quit, one substitution", () => {
+    for (const line of [
+      "sed -n 600,760p src/a.ts",
+      "sed -n '600,760p' src/a.ts",
+      "sed -n 1p package.json",
+      "sed -n '$p' package.json",
+      "sed -n '/export/p' src/a.ts",
+      "sed -n '/start/,/end/p' src/a.ts",
+      "sed -n '5,+3p' src/a.ts",
+      "sed 5q src/a.ts",
+      "sed -n '3=' src/a.ts",
+      "sed '2d' src/a.ts",
+      "sed -E 's/a+/b/g' src/a.ts",
+      "sed 's|/old|/new|' src/a.ts",
+      "sed -n 's/x/y/p' src/a.ts",
+      "sed -n -e 10,20p src/a.ts",
+      "sed --quiet --expression=10,20p src/a.ts",
+      "cat src/a.ts | sed -n 1,5p",
+      "grep -n foo src/a.ts | sed -n 1,3p | head -2",
+    ])
+      runs(line);
+  });
+
+  test("everything that can edit or write a file, read another, or run a command still asks", () => {
+    for (const line of [
+      "sed -i s/a/b/ src/a.ts",
+      "sed -i.bak s/a/b/ src/a.ts",
+      "sed --in-place s/a/b/ src/a.ts",
+      "sed -n -i p src/a.ts",
+      "sed -f script.sed src/a.ts",
+      "sed -n 'w out.txt' src/a.ts",
+      "sed 's/a/b/w out.txt' src/a.ts",
+      "sed 's/a/b/e' src/a.ts",
+      "sed '1e echo hi' src/a.ts",
+      "sed '1r other.txt' src/a.ts",
+      "sed '1R other.txt' src/a.ts",
+      "sed -n '1p;2p' src/a.ts",
+      "sed -n '1{p}' src/a.ts",
+      "sed -e 1p -e 2p src/a.ts",
+      "sed",
+      "sed -n",
+    ]) {
+      const got = check(line);
+      expect({ line, auto: got.auto }).toEqual({ line, auto: false });
+    }
+  });
+
+  test("its files stay inside the project, links followed, like every other program's", () => {
+    asks("sed -n 1p ../secret.txt");
+    asks("sed -n 1p /etc/passwd");
+    asks("sed -n 1p leak");
+    asks("sed -n 1p up/secret.txt");
+    runs("sed -n 1p src/deep/../a.ts");
+  });
+
+  test("a refusal says why, and a permission for sed does not lift it (it is a known program)", () => {
+    expect(asks("sed -i s/a/b/ src/a.ts")).toContain("can edit or write files");
+    expect(asks("sed 's/a/b/w out' src/a.ts")).toContain(
+      "can write files or run commands",
+    );
+    const lifted = classifyCommand("sed -i s/a/b/ src/a.ts", {
+      root,
+      allowed: () => true,
+    });
+    expect(lifted.auto).toBe(false);
+    // so only the exact line can be remembered, never `sed` as words
+    expect(lifted.prefixes).toBeUndefined();
+    expect(lifted.learnable).toBe(true);
+  });
+
+  test("`xargs sed` is not taught by the program alone: `xargs sed -n 1p` must not allow `xargs sed -i`", () => {
+    expect(derivePrefix(["xargs", "sed", "-n", "1p"], READ_ONLY)).toEqual([
+      "xargs",
+      "sed",
+      "-n",
+      "1p",
+    ]);
+    expect(READ_ONLY.has("sed")).toBe(false);
   });
 });

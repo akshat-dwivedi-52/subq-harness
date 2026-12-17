@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import type { ToolCallInfo } from "./protocol";
 import {
   ARG_STRING_MAX,
+  approvalLabel,
   clipArgs,
   clipText,
   describeTool,
@@ -361,5 +362,68 @@ describe("the bash tool", () => {
       icon: "terminal",
       query: "bun test --bail",
     });
+  });
+});
+
+describe("describeTool: run_code", () => {
+  test("its row is the first real line of the program, not a comment", () => {
+    expect(
+      describeTool(
+        call({
+          name: "run_code",
+          args: {
+            code: "// look both up\n\n  const hits = await tools.web_search({ query: 'bun' });\nreturn hits;",
+          },
+        }),
+      ),
+    ).toEqual({
+      name: "Run code",
+      icon: "terminal",
+      query: "const hits = await tools.web_search({ query: 'bun' });",
+    });
+  });
+
+  test("a call with no code yet (arguments still arriving) is a row with no query", () => {
+    expect(describeTool(call({ name: "run_code", args: {} }))).toEqual({
+      name: "Run code",
+      icon: "terminal",
+      query: "",
+    });
+  });
+
+  test("a call that reads the computer's files, or starts the session over, says so in its row", () => {
+    expect(
+      describeTool(
+        call({
+          name: "run_code",
+          args: {
+            code: "const files = await Bun.file('x').text()",
+            files: true,
+          },
+        }),
+      ).query,
+    ).toBe("reads files · const files = await Bun.file('x').text()");
+    expect(
+      describeTool(call({ name: "run_code", args: { code: "1", reset: true } }))
+        .query,
+    ).toBe("new session · 1");
+    expect(
+      describeTool(
+        call({
+          name: "run_code",
+          args: { code: "1", reset: true, files: true },
+        }),
+      ).query,
+    ).toBe("new session · reads files · 1");
+    // false is the same as not saying it
+    expect(
+      describeTool(
+        call({ name: "run_code", args: { code: "1", files: false } }),
+      ).query,
+    ).toBe("1");
+  });
+
+  test("the approval button names it", () => {
+    expect(approvalLabel("run_code")).toBe("Run code");
   });
 });

@@ -3,6 +3,9 @@
 import type { ToolCallInfo } from "./protocol";
 import { RESEARCH_TOOL } from "./research";
 
+/** The name of the code mode tool (server/code-mode.ts): the model writes a program that calls the chat's other tools. */
+export const CODE_TOOL = "run_code";
+
 /** A result is shown in the chat, so a huge one is cut (the model still got all of it). */
 export const RESULT_MAX = 8000;
 /** A long string inside the arguments (a whole document) is cut the same way. */
@@ -194,7 +197,8 @@ export const FILE_LABELS: Record<string, string> = {
 
 /** What a tool that asks is called on its button ("Always allow “Write file”"). */
 export const approvalLabel = (tool: string): string =>
-  FILE_LABELS[tool] ?? (tool === "bash" ? "Run command" : tool);
+  FILE_LABELS[tool] ??
+  (tool === "bash" ? "Run command" : tool === CODE_TOOL ? "Run code" : tool);
 
 /** A call as a row of the tool block: its name, its icon, and the call in one line. The row's state (running, failed, stopped) and time are drawn from the call itself. */
 export function describeTool(call: ToolCallInfo): ToolSummary {
@@ -274,6 +278,21 @@ export function describeTool(call: ToolCallInfo): ToolSummary {
                 ? "List sub agents"
                 : summarizeArgs(call.args);
     return { name: "Sub Agent", icon: "tool", query };
+  }
+
+  // Code mode: the first line of the code that was sent (the whole of it is in the Request box), marked when it is the session that reads the computer's files or starts over.
+  if (call.name === CODE_TOOL) {
+    const first =
+      (str(call.args.code) ?? "")
+        .split("\n")
+        .map((l) => l.trim())
+        .find((l) => l !== "" && !l.startsWith("//")) ?? "";
+    const marks = `${call.args.reset === true ? "new session · " : ""}${call.args.files === true ? "reads files · " : ""}`;
+    return {
+      name: "Run code",
+      icon: "terminal",
+      query: oneLine(`${marks}${first}`, 160),
+    };
   }
 
   // The bash tool: the command itself, on one line.

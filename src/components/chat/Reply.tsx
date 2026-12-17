@@ -127,8 +127,23 @@ const Reply = ({
       {finished && hasText && (
         <div className="reply-tools">
           <CopyButton text={reply.text} label="Copy reply" />
-          {reply.durationMs !== undefined && (
-            <span className="reply-meta">{duration(reply.durationMs)}</span>
+          {reply.workMs !== undefined ? (
+            // The answer that ends a task of several runs (a research, a sub agent in the background): the whole task, with this reply's own turn on hover. The turn alone ("2.5s" for the run
+            // that started a 7-minute research) hid how long the person actually waited.
+            <span
+              className="reply-meta"
+              title={
+                reply.durationMs === undefined
+                  ? undefined
+                  : `This reply took ${duration(reply.durationMs)}; the rest of the time went on work in the background`
+              }
+            >
+              Worked for {duration(reply.workMs)}
+            </span>
+          ) : (
+            reply.durationMs !== undefined && (
+              <span className="reply-meta">{duration(reply.durationMs)}</span>
+            )
           )}
         </div>
       )}

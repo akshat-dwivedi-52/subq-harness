@@ -30,3 +30,25 @@ export interface Browse {
 }
 
 export const PROJECT_NAME_MAX = 80;
+
+/**
+ * Which project the sidebar's "Agentic Project" side goes to when the person switches over from "Agentic Chat": the one they were in last, else the one with the most recently used chat,
+ * else the first in the list. Undefined when there are no projects (the sidebar then asks for a folder instead). In: the projects, the saved chats and the one remembered, out: a project id.
+ */
+export function pickProject(
+  projects: readonly Project[],
+  chats: readonly { projectId: string | null; updatedAt: number }[],
+  remembered: string | null,
+): string | undefined {
+  const known = new Set(projects.map((p) => p.id));
+  if (remembered && known.has(remembered)) return remembered;
+  let best: { id: string; at: number } | undefined;
+  for (const chat of chats)
+    if (
+      chat.projectId &&
+      known.has(chat.projectId) &&
+      (!best || chat.updatedAt > best.at)
+    )
+      best = { id: chat.projectId, at: chat.updatedAt };
+  return best?.id ?? projects[0]?.id;
+}

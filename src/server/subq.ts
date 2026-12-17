@@ -18,16 +18,18 @@ import {
 } from "@/lib/model";
 import { MAIN_AGENT_NAME } from "@/lib/subagents";
 import { sdkPrompts } from "./sdk-prompts";
+import { customPromptPath, systemPromptSource } from "./system-prompt";
 
-/**
- * The stable system prompt. Never put the date, the user's name or anything else that changes per request in here: a changing prompt start defeats the provider's prompt cache.
- * Keep it short and put guidance about a tool in that tool's own description (see `APP_NOTES` in schedule.ts): SubQ returns a reply's reasoning ENCRYPTED for some prompts
- * and as readable words for others, decided by the exact prompt text in a way nothing in a request controls. A scheduling paragraph here made every scheduling request come back
- * encrypted (12 of 12); the same guidance in the tool's manual came back readable (0 of 10). After ANY change to this text or to a tool description, run `scripts/reasoning-rate.ts`.
+/*
+ * THE SYSTEM PROMPT is the whole text of SYSTEM-PROMPT.md at the project root (system-prompt.ts): edit that file and the next run of every chat uses it, with no restart. It is not in
+ * this code. The person can also write a prompt of their own in the app (the rail's "System prompt" button); it is saved apart, in `<data folder>/harness/system-prompt.md`, SYSTEM-PROMPT.md
+ * stays the default and is never written by the app, and while that file exists it is the prompt (scripts, which use a data folder of their own, still measure the default). Rules for what goes in it:
+ * - Never put the date, the user's name or anything else that changes per request in it: a changing prompt start defeats the provider's prompt cache.
+ * - Keep it short and put guidance about a tool in that tool's own description (see `APP_NOTES` in schedule.ts): SubQ returns a reply's reasoning ENCRYPTED for some prompts and as readable
+ *   words for others, decided by the exact prompt text in a way nothing in a request controls. A scheduling paragraph in it made every scheduling request come back encrypted (12 of 12); the
+ *   same guidance in the tool's manual came back readable (0 of 10).
+ * - After ANY change to the file or to a tool description, run `scripts/reasoning-rate.ts`.
  */
-const INSTRUCTIONS = `You are SubQ, the Main Agent of SubQ Harness, a workspace for long-context, agentic work. You are the one the user talks to.
-Be direct and accurate. Use Markdown when it helps (lists, tables, fenced code blocks with a language tag) and plain sentences when it does not.
-Ask a short clarifying question only when you cannot make progress without the answer. If you are not sure of something, say so instead of guessing.`;
 
 /** Bounds on one run. Nothing is limited by default in the SDK, so a runaway loop would be unbounded: these are the guard rails, raise them on purpose. */
 const RUN_LIMITS = {
@@ -80,6 +82,21 @@ export function maxRequests(
   return Number.isInteger(n) && n >= 1 ? Math.min(n, 64) : 6;
 }
 
+// SDK warnings that are only noise here, so the server's log does not print them. `stream_buffer_overflow`: the SDK keeps a bounded buffer for every agent's token stream and drops the
+// oldest events when nobody reads it, and the streams of background workers (a research's lead, its helpers, the Main Agent's sub agents) are ones nobody reads: the app follows them through
+// hooks and the worker's own answer. Nothing is lost that anyone uses and memory stays bounded; one research printed about 15,000 of these lines in 13 minutes.
+const QUIET_EVENT_CODES: ReadonlySet<string> = new Set([
+  "stream_buffer_overflow",
+]);
+
+/** Whether an SDK telemetry event deserves a line in the server's log: warnings and errors, except the noise above. */
+export function worthLogging(event: { level?: string; code: string }): boolean {
+  return (
+    (event.level === "warn" || event.level === "error") &&
+    !QUIET_EVENT_CODES.has(event.code)
+  );
+}
+
 /**
  * Tells the SDK about SubQ: where it lives and what it costs. Safe to call again and again; every agent creation does.
  * The SDK keeps both in memory only, so they must be set in every process that creates agents.
@@ -90,8 +107,10 @@ export function ensureSubq(): void {
     // Saved conversations and scheduled actions live in one folder, next to the app.
     setHome(HOME_DIR);
     telemetryBus.onEvent((event) => {
-      if (event.level === "warn" || event.level === "error")
-        console[event.level](`[subq] ${event.code}: ${event.message}`);
+      if (worthLogging(event))
+        console[event.level as "warn" | "error"](
+          `[subq] ${event.code}: ${event.message}`,
+        );
     });
   }
   setConfigs({
@@ -101,7 +120,7 @@ export function ensureSubq(): void {
       catalog_refresh: "off",
       // By default the SDK sends `x-session-id` (and `x-client-request-id`) to a custom service for cache affinity. A request that carries `x-session-id` came back with its
       // reasoning ENCRYPTED (an opaque `rt1.0.` token instead of words) in roughly 4 of 10 replies, at random; without it, SubQ still encrypts for some exact prompts (see the note
-      // on INSTRUCTIONS) but never at random. Prompt-cache hits were the same with and without the header, so nothing is lost. src/lib/reasoning.ts hides such a token whenever it appears.
+      // on the system prompt above) but never at random. Prompt-cache hits were the same with and without the header, so nothing is lost. src/lib/reasoning.ts hides such a token whenever it appears.
       compat: { no_session_headers: true },
       // SubQ refuses a model's requests beyond a number at once ("Concurrent requests limit exceeded", seen at 12). A research runs several helpers at the same time, so the SDK keeps a
       // line: at most this many requests in flight in this process, the rest wait their turn instead of failing. `SUBQ_MAX_REQUESTS` raises or lowers it (the GPQA check does).
@@ -143,11 +162,13 @@ export function createAgent(
 ): Agent {
   ensureSubq();
   const key = apiKey();
-  return new Agent({
+  // Throws, with what to do about it, when SYSTEM-PROMPT.md is missing or empty (and the person has no prompt of their own): an agent never starts without its prompt.
+  const prompt = systemPromptSource(undefined, customPromptPath(HOME_DIR));
+  const agent = new Agent({
     name: MAIN_AGENT_NAME,
     model: SUBQ_MODEL,
     ...(key ? { apiKey: key } : {}),
-    instructions: INSTRUCTIONS,
+    instructions: prompt.current(),
     // The SDK's own prompts, read from its files: inside Next's bundle its built-in copies are wrong (see sdk-prompts.ts).
     prompts: sdkPrompts(),
     tools,
@@ -159,6 +180,19 @@ export function createAgent(
     // `thinking` is left out: for an OpenAI-compatible service the SDK would drop it with a warning on every call.
     ...helpers,
   });
+  // The SDK reads `instructions` at the start of EVERY run (`getFullInstructions`, even for a chat resumed from disk, where it replaces the saved copy) and nothing assigns it after the
+  // constructor, so a getter that reads the file makes every run of this agent, in an open chat too, use the file as it is now.
+  Object.defineProperty(agent, "instructions", {
+    configurable: true,
+    enumerable: true,
+    get: () => prompt.current(),
+    set: () => {
+      throw new Error(
+        "The Main Agent's prompt is the text of SYSTEM-PROMPT.md, or the prompt saved from the app's System prompt button: change one of those, not the agent.",
+      );
+    },
+  });
+  return agent;
 }
 
 export { RUN_LIMITS };

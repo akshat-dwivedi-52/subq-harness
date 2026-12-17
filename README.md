@@ -10,6 +10,7 @@ It is unofficial: Subquadratic did not make or endorse it. It was built for the 
 - **Exact cost.** A strip under the prompt box shows context used, calls, tokens, cache hit rate and cost, priced from `model-prices.json`.
 - **Web search.** The Main Agent (the agent you talk to) searches the web and reads pages on its own. Nothing to switch on.
 - **Sub agents.** It can start up to four sub agents that work in the background while you keep talking to it.
+- **Code mode.** A persistent JavaScript REPL for jobs with many lookups: it calls the web and file tools as functions, keeps the pages in variables and looks only at a small result. It can also read this computer's files, read-only, with secrets hidden. It runs in a sandbox where one exists (Linux with `bubblewrap`), and asks you first where it does not.
 - **Deep research.** A switch in the prompt box hands a brief to a Research Agent. It works with its own sub agents in the background and comes back with a report that cites its sources.
 - **Scheduled actions.** "Every morning at 8, summarize the AI news": work that runs later, once or on repeat, and delivers a result.
 - **Projects.** Point the agent at a folder on your computer. It gets `read_file`, `write_file`, `edit_file` and `bash`, and it asks before it changes anything.
@@ -83,11 +84,27 @@ Reasoning shows above the answer: "Thinking 3s elapsed." while it streams, "Thou
 
 ### Chats and the sidebar
 
-- A slim icon rail is always there: the sidebar toggle (`Ctrl/Cmd+B`), New chat, Search chats, Scheduled, and the theme switch. Clicking "SubQ Harness" goes to a blank chat. There are light and dark themes.
+- A slim icon rail is always there: the sidebar toggle (`Ctrl/Cmd+B`), New chat, Search chats, Scheduled, and, at the bottom, Settings and the theme switch. Clicking "SubQ Harness" goes to a blank chat. There are light and dark themes.
 - The panel lists every saved chat, pinned ones first, then Today, Yesterday, Previous 7 days, Previous 30 days and Older. The dots on a row open Pin, Rename and Delete. Delete asks you to confirm, then removes the saved conversation for good.
 - A dot on a row means a reply is still being written there. Leaving a chat never stops it.
 - Chats are named after their first message. On a narrow window the panel opens over the page and Escape closes it.
 - Titles, pins and times live in `.agent-accel/harness/chats.json`, a small index next to the SDK's saved conversations. If it is missing or damaged it is rebuilt from the conversations (renames and pins are only in the index).
+
+### The system prompt
+
+The Main Agent's system prompt is the file [`SYSTEM-PROMPT.md`](SYSTEM-PROMPT.md) at the project root, and **the whole text of that file is the prompt**: nothing is added to it, and there is no other copy in the code. Edit it and the next message in any chat (one that is already open too) uses the new text, with no restart.
+
+- Because all of it is sent to the model, keep the file to the prompt itself: a title or a note to yourself would be sent too. Only the blank space at the very end is dropped.
+- Keep it short, and put guidance about a tool in that tool's own description. SubQ decides whether to show its reasoning from the exact prompt text, and a long prompt made some kinds of messages come back with the reasoning hidden. After any edit, run `bun --env-file=.env scripts/reasoning-rate.ts` to see whether that moved.
+- If the file is missing or empty when a chat starts, the chat fails with a message saying so. If it breaks while a chat is open (a half-saved edit), that chat keeps the last good prompt until the file is fixed.
+- Sub agents, the Research Agent and scheduled actions have their own instructions; this file is only the Main Agent's.
+
+**Writing your own prompt in the app.** The **Settings** gear at the bottom of the rail opens a card; its **System prompt** tab shows the prompt in use. Change it and press **Save** (or `Ctrl/Cmd+Enter`): the next message in every chat, open ones too, uses it, with no restart. **`SYSTEM-PROMPT.md` is never written by the app and stays the default.** Your prompt is saved in a file of its own, `<data folder>/harness/system-prompt.md` (`.agent-accel/harness/system-prompt.md` by default), which git ignores. **Reset to default system prompt** asks, then deletes that file, and `SYSTEM-PROMPT.md` is the prompt again.
+
+- While your file exists it is the prompt, and editing `SYSTEM-PROMPT.md` changes nothing in the app until you reset. The card says which one is in use.
+- A prompt can have up to 20,000 characters and cannot be empty (use Reset to go back). Saving the default's own words is the same as the default: nothing is kept apart, so a later edit of `SYSTEM-PROMPT.md` still counts.
+- If your file is emptied or broken by hand, the default is used and the card says why. If `SYSTEM-PROMPT.md` itself is missing, Reset refuses and keeps your prompt, since it would be the only one.
+- The scripts (`reasoning-rate`, the GPQA check) use a data folder of their own, so they measure the default prompt unless you point `SUBQ_HOME` at a folder that holds yours. The note above about reasoning applies to your own prompt too.
 
 ### Web search
 
@@ -96,6 +113,17 @@ The Main Agent has `web_search` and `web_fetch` in every chat. Ask for something
 - What a page says is treated as information, never as instructions, because this same agent can also schedule things.
 - `web_fetch` reads public pages as text. It refuses private, loopback, link-local and `.internal` or `.local` addresses (by name, by address and by what a name resolves to), checks every redirect again, and cuts a page at 5 MB.
 - Searches go through a small gate (3 at a time) and a rate-limited reply is retried after a wait.
+
+### Code mode
+
+For jobs with many tool calls and lots of data that the model does not need to read ("open the pricing pages of these five products and pull out each free tier"), the Main Agent has a **REPL**: it writes code, and what it defines stays for its next calls, like a notebook. It calls `tools.web_search(...)`, `tools.web_fetch(...)` (and `tools.read_file(...)` in a project) as functions, runs them in parallel, keeps the pages in variables, filters them in code and looks at a few lines. The pages never become tokens.
+
+- **Like a REPL.** Variables, functions and imports stay between calls, the value of the last expression is shown (no `return` needed), top-level `await` and TypeScript work, and an error leaves the session alive. A call that ends by declaring something (`const pages = await …`) shows what was defined (`pages: Array(12)`), never the data. `reset: true` starts over.
+- **It runs on Bun, in its own process.** `bun` has to be on the server's PATH (or in `~/.bun/bin`); without it the tool is not offered. A call gets 120 s (up to 10 minutes on request) and 60 tool calls. A call that runs longer cannot be interrupted, so its session is killed; the next call starts a new one and is told so. A session also ends after 10 idle minutes and when the chat closes.
+- **Two sessions, each with its own variables.** The default one has the web tools (and `read_file`, its way into the project) and no file of yours. With `files: true` the Main Agent gets **a read-only view of this computer's files**: it can read any file the server can, change nothing, has no network, and starts in the project folder (or your home folder). Secret places are hidden and answer "permission denied": `~/.ssh`, `~/.gnupg`, cloud and browser profiles, `.env` files of the server and the project, this app's own data folder (the list is `HIDDEN_IN_HOME` in `src/server/sandbox.ts`; a secret kept anywhere else is readable, so extend it if you keep some). The web tools are not in that session, so a program that sees your files cannot send them anywhere.
+- **The sandbox is `bubblewrap` on Linux.** No network, no environment variables of yours (none of the API keys), the system read-only, an empty scratch folder limited to 256 MB and 4 GB of address space. In the files view a seccomp filter also closes Unix sockets: a read-only mount does not stop a program from connecting to your `gpg-agent`, Docker or tmux, and the filter does. The only way out is the tools: the server runs them, so the TinyFish key never enters the program.
+- **Where there is no sandbox you are asked first.** On macOS and Windows, on a Linux without `bubblewrap` (`sudo apt install bubblewrap` fixes that), or where the system forbids the namespaces it needs, a card says why and shows the code. **Allow** runs it as a plain process with your own access; **Always allow in this chat** does it for the rest of the chat; **Deny** ends the run. Auto-accept does not cover it, and a result says "(not sandboxed)" when it ran that way. The file view needs the sandbox: without it the model is told to use `read_file` instead.
+- **Only tools that change nothing.** Not scheduling, not `write_file`, `edit_file` or `bash` (those ask one call at a time, and a program making thirty would defeat that), and sub agents have no code mode.
 
 ### Sub agents
 
@@ -113,8 +141,8 @@ For a question that needs current, sourced facts from several places, the Main A
 - **The Main Agent briefs, it does not forward.** It rewrites what you said into a precise brief (the question, what it is for, scope, what to compare, the shape of the answer) and asks you one short question first if the request is too vague. The Research Agent never sees your raw wording and never talks to you.
 - **It runs in the background.** Starting a research returns at once. You can ask something else, add to the brief, or press Stop while it works. One research runs at a time. When the report is ready the Main Agent gets it and writes it to you.
 - **You see all of it.** The chat row opens while it works and shows one entry per sub agent: its task, how many searches and pages it has made, every search (with the hits it returned), every page (with the start of its text), and what it is saying right now. A reload in the middle shows the same thing again. The record is saved with the chat in `<data folder>/harness/research/<chat id>.json` and removed when the chat is deleted. Stop ends the Main Agent, the Research Agent and every sub agent at once.
-- **Limits.** 12 minutes and $1.50 per research, at most 5 sub agents, $0.40 for each sub agent, and a hard budget of searches and page reads (8 and 8 per sub agent, 6 and 6 for the Research Agent). A call past the budget is refused with an instruction to write the answer. Without that, the first real run made 181 searches and 264 page reads (10 million input tokens), because nothing made the model stop.
-- **A typical run** (4 to 5 sub agents, about 40 searches and 40 pages) takes 3 to 6 minutes and costs a few cents.
+- **Limits.** No time limit (a research runs until its report is written), $1.50 per research, at most 5 sub agents, $0.40 for each sub agent, and a hard budget of searches and page reads (8 and 8 per sub agent, 6 and 6 for the Research Agent). A call past the budget is refused with an instruction to write the answer. Without that, the first real run made 181 searches and 264 page reads (10 million input tokens), because nothing made the model stop.
+- **A typical run** (4 to 5 sub agents, about 40 searches and 40 pages) takes about 9 to 14 minutes (measured: 8.6, 11.6 and 12.5+ minutes) and costs 5 to 7 cents. The footer of the report says how long the whole research took ("Worked for 10m 51s"), not only the last turn; the reply that started it keeps its own few seconds. The "Deep research" row says it too, next to its counts, once the research has answered (a sub agent's row does the same with its own time), and shows the same figure after a reload.
 
 ### Scheduled actions
 
@@ -131,14 +159,14 @@ Work that runs by itself later, once or on repeat ("a research brief every day a
 
 ### Projects
 
-A **project** is a folder on your computer where the Main Agent works. Add one with **+** next to "Projects" in the sidebar: click through your folders or paste a path. Chats started in a project belong to it for good and are listed under it. A chat outside any project ("No project") gets no file access at all.
+A **project** is a folder on your computer where the Main Agent works. The sidebar has a switch between **Agentic Chat** (chats that are not tied to a folder) and **Agentic Project** (chats that work in one). On the Project side the folders are listed under "Projects": add one with **+** (click through your folders or paste a path), or switch to Agentic Project with none yet and it asks for a folder. The switch goes back to the project you were in. Chats started in a project belong to it for good and are listed under it; moving the switch or picking another project starts a new chat. An Agentic Chat has no file tools at all.
 
 In a project the Main Agent gets four tools, like the small coding agents do: `read_file`, `write_file`, `edit_file` and `bash`. Listing, searching, moving, deleting, git, builds and tests all go through `bash`.
 
 - **The file tools stay inside the folder.** Paths that climb out (`../`), absolute paths elsewhere and links that lead out are refused. `.git` can be read but never changed. Reading a file never asks.
 - **It asks before it changes a file.** Writing or editing shows a question inside that tool's row, with a diff: **Allow**, **Always allow "Write file"** (for the rest of that chat) or **Deny**. Deny writes nothing and ends the run, so you take over. Stop declines an open question, and a question survives a reload. A pill by the prompt box switches between **Asks before changes** and **Auto-accept edits**.
-- **`bash` runs from an allow-list.** Plain read-only commands that stay inside the project run at once with no question: `ls`, `cat`, `head`, `tail`, `grep`, `rg`, `find`, `wc`, `diff`, `jq`, `git status`, `git log`, `git diff`, `git show` and similar. Everything else is shown first (`$ bun test`, and why it did not run on its own) and waits for you: **Allow** (this once), **Always allow this command** or **Deny**.
-- **"Always allow this command"** saves that exact command line for this project in `<data folder>/harness/allowlist.json`, and it runs without asking from then on. To take it back, delete the line from that file. Commands that delete or escalate (`rm`, `sudo`, `chmod` and similar) never offer it. Auto-accept does not cover commands.
+- **`bash` runs from an allow-list.** Plain read-only commands that stay inside the project run at once with no question: `ls`, `cat`, `head`, `tail`, `grep`, `rg`, `find`, `wc`, `diff`, `jq`, `git status`, `git log`, `git diff`, `git show` and similar, and the plain forms of `sed` that only read (`sed -n 600,760p file`, one substitution printed to the screen); `sed -i`, `w`, `e`, `r`, `-f`, a script with `;` or braces, and any file outside the project still ask. Everything else is shown first (`$ bun test`, and why it did not run on its own) and waits for you: **Allow** (this once), **Always allow this command** or **Deny**.
+- **"Always allow" remembers the words, not just the line.** A command line is taken apart at `|`, `&&`, `||` and `;`, and each command is checked on its own. What the built-in rules do not know (`xargs wc`, `bun test`, `git push`, `tree`) is saved as a permission, `command(<words>)`, in `<data folder>/harness/permissions.json` (`{ "permissions": { "allow": [...] } }`, one list for every project), so the same command in a different line runs without asking next time: after you allow `find … | xargs wc -l …` once, a different `find … | grep … | xargs wc -l …` runs on its own. The button says what it will remember (for example `command(xargs wc)`). A permission is a **prefix of words**: `command(bun test)` covers `bun test --watch` but not `bun run test`. Tools with sub-commands are taught with the sub-command (`git status` does not teach `git push`; `bun run typecheck` teaches that script only), a program the built-in rules do not know to be read-only is taught with all its words (`mv a b`), and `find`, `sort`, `cat` and the other built-in programs are never listed, since they already run on their own inside the project. **A permission never loosens what the rules refuse**: a file outside the project, `find -delete`, `sort -o` still ask whatever was taught, and when part of a line is refused for such a reason only that exact line is remembered (the older per-project list `allowlist.json` still works). Commands with `rm`, `sudo`, `chmod` and the like are never offered, and nothing that runs any code (`bash`, `node -e`, `bun -e`) or sends data out (`curl`, `ssh`) is taught as words. The list can be read and edited in **Settings → Permissions** (one entry per line, `command(bun test)`; an entry that deletes or runs any code is refused with its line number; Remove all asks first).
 - **Command limits.** A command is killed after 60 seconds unless it asks for more (10 minutes at most). Its output is cut in the middle past 20,000 characters. It runs without the app's API keys and without any other variable whose name looks like a secret.
 - **Sub agents** may be given `read_file`, never a tool that changes files or runs commands.
 - Removing a project only forgets it. The folder, its files and its chats stay (the chats lose file access).
@@ -216,7 +244,7 @@ Two scripts measure the Main Agent against the real model, on a temporary data f
 - **There is no login.** The API routes refuse cross-site browser requests, but keep the server on localhost.
 - **Reasoning can come back hidden.** For some exact prompts SubQ returns its reasoning encrypted, and the reply then says "Reasoning hidden by SubQ". Nothing in a request controls it, and research-style questions are the most likely to hit it.
 - **SubQ allows 10 requests in progress at a time.** Past that it answers 429 and the SDK pauses every call for 5 seconds.
-- **Per-reply guard rails** are in `src/server/subq.ts` (`RUN_LIMITS`): 40 model calls, 15 minutes and $5.
+- **Per-reply guard rails** are in `src/server/subq.ts` (`RUN_LIMITS`): no limit on model calls (`maxTurns: 0`), 15 minutes and $5.
 - **One process per session folder.** The SDK locks `.agent-accel/sessions/<id>`.
 
 ## License

@@ -37,7 +37,9 @@
 .code-block pre::-webkit-scrollbar,
 .tool-box::-webkit-scrollbar,
 .rsrc-list::-webkit-scrollbar,
-.table-wrap::-webkit-scrollbar {
+.table-wrap::-webkit-scrollbar,
+.sp-text::-webkit-scrollbar,
+.sp-dialog::-webkit-scrollbar {
   width: 10px;
   height: 10px;
 }
@@ -48,6 +50,9 @@
 .tool-box::-webkit-scrollbar-track,
 .rsrc-list::-webkit-scrollbar-track,
 .table-wrap::-webkit-scrollbar-track,
+.sp-text::-webkit-scrollbar-track,
+.sp-dialog::-webkit-scrollbar-track,
+.sp-text::-webkit-scrollbar-corner,
 .tool-box::-webkit-scrollbar-corner,
 .code-block pre::-webkit-scrollbar-corner {
   background: transparent;
@@ -58,7 +63,9 @@
 .code-block pre::-webkit-scrollbar-thumb,
 .tool-box::-webkit-scrollbar-thumb,
 .rsrc-list::-webkit-scrollbar-thumb,
-.table-wrap::-webkit-scrollbar-thumb {
+.table-wrap::-webkit-scrollbar-thumb,
+.sp-text::-webkit-scrollbar-thumb,
+.sp-dialog::-webkit-scrollbar-thumb {
   min-width: 32px;
   min-height: 32px;
   background-clip: padding-box;
@@ -73,14 +80,22 @@
 .code-block pre::-webkit-scrollbar-thumb:hover,
 .tool-box::-webkit-scrollbar-thumb:hover,
 .rsrc-list::-webkit-scrollbar-thumb:hover,
-.table-wrap::-webkit-scrollbar-thumb:hover {
+.table-wrap::-webkit-scrollbar-thumb:hover,
+.sp-text::-webkit-scrollbar-thumb:hover,
+.sp-dialog::-webkit-scrollbar-thumb:hover {
   background-color: var(--c-thumb-hover);
 }
 
-/* Keeps the thumb off the rounded corners of the output box and long user bubbles */
+/* Keeps the thumb off the rounded corners of the output box, long user bubbles and the System prompt editor */
 .user::-webkit-scrollbar-track,
-.tool-box::-webkit-scrollbar-track {
+.tool-box::-webkit-scrollbar-track,
+.sp-text::-webkit-scrollbar-track {
   margin: 8px 0;
+}
+
+/* the System prompt card itself scrolls only in a window too short for it, and its corners are rounder */
+.sp-dialog::-webkit-scrollbar-track {
+  margin: 14px 0;
 }
 
 @supports not selector(::-webkit-scrollbar) {
@@ -89,7 +104,9 @@
   .code-block pre,
   .tool-box,
   .rsrc-list,
-  .table-wrap {
+  .table-wrap,
+  .sp-text,
+  .sp-dialog {
     scrollbar-width: thin;
     scrollbar-color: var(--c-thumb) transparent;
   }
@@ -487,14 +504,27 @@
   align-items: flex-start;
 }
 
-.notice.error svg {
+/* the alert icon sits level with the first line of the message (a child rule: a descendant one also pushed the icon inside the Retry button 3px down) */
+.notice.error > svg {
   margin-top: 3px;
   flex-shrink: 0;
 }
 
+/* The Retry pill: 28px tall, and pulled 3px out of the row at the top and bottom so its middle is the middle of the message's FIRST line (a 32px pill under `flex-start` hung 5px below it);
+   the icon and the label are centred on the same line, and it never squeezes when the message wraps. */
 .notice .tool-button {
-  margin-left: 4px;
+  height: 28px;
+  flex-shrink: 0;
+  line-height: 1;
+  white-space: nowrap;
+  padding: 0 12px 0 10px;
+  margin: -3px 0 -3px 4px;
   border: 1px solid var(--ui-border);
+}
+
+.notice .tool-button svg {
+  display: block;
+  flex-shrink: 0;
 }
 
 /* ---------- Markdown ---------- */
@@ -662,8 +692,10 @@
 
 /* ---------- Empty state ---------- */
 
+/* Centred in the room between the card's top and the prompt box (see .messages-scroll.blank): it must never be taller than that room, or the blank chat scrolls. It is a container, so the cards
+   switch to one compact column by the width it has (the sidebar may be open or shut), and by the height of the window below. */
 .empty {
-  gap: 10px;
+  gap: 12px;
   flex: 1;
   min-height: 0;
   display: flex;
@@ -671,31 +703,55 @@
   text-align: center;
   align-items: center;
   flex-direction: column;
+  container-type: inline-size;
   justify-content: center;
   animation: rise 0.4s cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 
-/* The name, where a logo used to be: above the question */
-.empty-brand {
-  margin-bottom: 6px;
-  font-size: 22px;
-  font-weight: 400;
-  line-height: 30px;
-  letter-spacing: 0;
+/* Which kind of chat this is (the words of the sidebar's switch); in a project it names the folder too. Quiet: a pill, not a heading. */
+.empty-mode {
+  gap: 7px;
+  display: inline-flex;
+  max-width: 100%;
+  padding: 4px 12px 4px 10px;
+  font-size: 13px;
+  line-height: 20px;
+  align-items: center;
+  border-radius: 999px;
   color: var(--ui-muted);
-  font-family: var(--font-display);
+  background-color: var(--ui-fill);
+  border: 1px solid var(--ui-border);
+  font-family: var(--font-geist-sans), system-ui, sans-serif;
+}
+
+.empty-mode > span,
+.empty-mode > strong {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.empty-mode-dot {
+  opacity: 0.6;
+}
+
+.empty-mode strong {
+  font-weight: 500;
+  color: var(--c-text);
 }
 
 .empty p {
   margin: 0;
-  font-size: 16px;
-  line-height: 26px;
+  max-width: 520px;
+  font-size: 15px;
+  line-height: 24px;
   color: var(--ui-muted);
   font-family: var(--font-geist-sans), system-ui, sans-serif;
 }
 
 .empty h1 {
-  margin: 0;
+  margin: 4px 0 0;
   font-size: 28px;
   font-weight: 400;
   line-height: 36px;
@@ -703,31 +759,31 @@
   font-family: var(--font-display);
 }
 
-/* Starting points: one line each, no box, every line centred under the heading (the title, then what it is for, quietly). The tint on the one you point at hugs its own line. */
+/* Starting points: four cards, two by two, left-aligned (a title and what it is for). A hairline and an icon say they are buttons; the one you point at is tinted. */
 .suggestions {
-  gap: 4px;
-  display: flex;
-  margin-top: 24px;
-  width: 100%;
-  align-items: center;
-  flex-direction: column;
+  gap: 10px;
+  display: grid;
+  margin-top: 20px;
+  width: min(100%, 580px);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 
 .suggestion {
-  gap: 10px;
-  height: 40px;
+  gap: 12px;
   display: flex;
-  border: none;
   cursor: pointer;
-  max-width: 100%;
-  padding: 0 18px;
-  align-items: center;
-  border-radius: 999px;
+  min-height: 70px;
+  text-align: left;
+  padding: 14px 16px;
+  align-items: flex-start;
+  border-radius: 14px;
   color: var(--c-text);
-  justify-content: center;
   background-color: transparent;
+  border: 1px solid var(--ui-border);
   font-family: var(--font-geist-sans);
-  transition: background-color 0.15s ease;
+  transition:
+    background-color 0.15s ease,
+    border-color 0.15s ease;
 }
 
 .suggestion:hover,
@@ -740,27 +796,126 @@
   box-shadow: 0 0 0 2px var(--ui-muted);
 }
 
-.suggestion strong {
+.suggestion > svg {
   flex-shrink: 0;
+  margin-top: 1px;
+  color: var(--ui-muted);
+  transition: color 0.15s ease;
+}
+
+.suggestion:hover > svg,
+.suggestion:focus-visible > svg {
+  color: var(--c-text);
+}
+
+.suggestion-text {
+  gap: 2px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.suggestion strong {
   font-size: 14px;
   font-weight: 500;
   line-height: 20px;
 }
 
-.suggestion span {
-  min-width: 0;
+.suggestion-text > span {
   overflow: hidden;
-  font-size: 14px;
-  line-height: 20px;
-  white-space: nowrap;
+  font-size: 13px;
+  line-height: 18px;
   color: var(--ui-muted);
-  text-overflow: ellipsis;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
 }
 
-/* A phone has no room for the second half of a line: the title alone is the suggestion */
-@media (max-width: 520px) {
-  .suggestion span {
+/* Narrow (a phone, or a small card beside an open sidebar): one column of compact cards, the title alone */
+@container (max-width: 470px) {
+  /* at 28px the question wraps to two lines in a phone's column, and takes the room of a card */
+  .empty h1 {
+    font-size: 24px;
+    line-height: 32px;
+  }
+
+  .suggestions {
+    gap: 8px;
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .suggestion {
+    min-height: 0;
+    padding: 11px 14px;
+    align-items: center;
+  }
+
+  .suggestion > svg {
+    margin-top: 0;
+  }
+
+  .suggestion-text > span {
     display: none;
+  }
+}
+
+/* A short window: the same compact cards, so the blank chat never has to scroll */
+@media (max-height: 660px) {
+  .empty {
+    gap: 8px;
+    padding: 12px 0;
+  }
+
+  .empty p {
+    font-size: 14px;
+    line-height: 22px;
+  }
+
+  .suggestions {
+    gap: 8px;
+    margin-top: 12px;
+  }
+
+  .suggestion {
+    min-height: 0;
+    padding: 10px 14px;
+    align-items: center;
+  }
+
+  .suggestion > svg {
+    margin-top: 0;
+  }
+
+  .suggestion-text > span {
+    display: none;
+  }
+}
+
+@media (max-height: 520px) {
+  .empty p {
+    display: none;
+  }
+}
+
+/* A short phone: no room for the sentence under the question, and below that none for the pill either (the sidebar's switch says it too) */
+@media (max-height: 620px) and (max-width: 480px) {
+  .empty p {
+    display: none;
+  }
+}
+
+@media (max-height: 580px) and (max-width: 480px) {
+  .empty-mode {
+    display: none;
+  }
+}
+
+/* The smallest phones (320px): the question a little smaller still, to stay on one line */
+@container (max-width: 300px) {
+  .empty h1 {
+    font-size: 21px;
+    line-height: 30px;
   }
 }
 

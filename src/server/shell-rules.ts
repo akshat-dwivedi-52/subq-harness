@@ -1,10 +1,11 @@
 // Which shell commands may run without asking. This is an ALLOW-list: a command runs on its own only when every part of it is a known read-only program, written in a plain form (no
 // expansions, no redirects to files, no wildcards), whose file arguments all stay inside the project folder (links followed). Anything else, including everything this file does not
-// understand, is shown to the person first. The person can also teach it: an exact command they approved "always" is remembered per project (allowlist.ts) and runs on its own next time.
+// understand, is shown to the person first. The person can also teach it: "always" on a question remembers the WORDS of the commands the rules do not know (permissions.ts, `command(xargs wc)`), or the exact line per project (allowlist.ts) when part of it is refused for a reason words must not lift; either runs on its own next time.
 //
 // This is a convenience that keeps harmless reads from asking, NOT a sandbox: it reads the command's text, and text can be written in ways nobody anticipated. That is why it only
 // ever says "yes" to a short list of programs in a strict form, and says "ask" to everything else.
 import fs from "node:fs";
+import { derivePrefix, NEVER_LEARN } from "./permission-rules";
 import { locateInside } from "./project-paths";
 
 export interface CommandCheck {
@@ -16,6 +17,12 @@ export interface CommandCheck {
   learnable: boolean;
   /** What made it run on its own. */
   source?: "learned" | "built-in";
+  /**
+   * What "Always allow" can teach when it asks: the words of each command of the line that the built-in rules do not know (`xargs wc`, `bun test`), so the same command in another line
+   * runs on its own next time. Absent when part of the line is refused for a reason a permission must not lift (a file outside the project, a flag that writes): then only the exact line
+   * is remembered.
+   */
+  prefixes?: string[][];
 }
 
 // ----------------------------------------------------------------------------- reading the command
@@ -122,6 +129,13 @@ function tokenize(src: string): { parts: Part[] } | { error: string } {
       const hit = SINK.exec(rest) ?? SOURCE.exec(rest) ?? DUP.exec(rest);
       if (!hit) return { error: "it redirects input or output (<, >)" };
       i += hit[0].length;
+      continue;
+    }
+    // `\(` and `\)` are plain parentheses for the program (find groups its tests with them): nothing is expanded, so they are an ordinary word character
+    if (c === "\\" && (src[i + 1] === "(" || src[i + 1] === ")")) {
+      buf += src[i + 1];
+      has = true;
+      i += 2;
       continue;
     }
     if (c === "$" || c === "`" || c === "\\")
@@ -287,10 +301,6 @@ const GIT_BAD = (w: string): boolean =>
   longIs(w, "upload-pack") ||
   longIs(w, "open-files-in-pager");
 
-/** Programs the person is never offered to "always allow": they delete, change permissions or ownership, escalate, or end processes. */
-const NEVER_LEARN =
-  /(^|[\s;&|()`$])(sudo|su|doas|rm|rmdir|shred|dd|mkfs[\w.]*|chmod|chown|chgrp|eval|kill|killall|pkill|reboot|shutdown|poweroff|systemctl|mount|umount)(\s|$)/;
-
 // ----------------------------------------------------------------------------- checking a command
 
 interface Context {
@@ -343,6 +353,7 @@ function checkSegment(words: Word[], ctx: Context): string | undefined {
 
   if (name === "cd") return checkCd(args, ctx);
   if (name === "git") return checkGit(args, ctx);
+  if (name === "sed") return checkSed(args, ctx);
 
   const spec = SPECS[name];
   if (!spec)
@@ -418,6 +429,62 @@ function checkCd(args: Word[], ctx: Context): string | undefined {
   return undefined;
 }
 
+// `sed` reads files and prints; it can also edit them (`-i`), write them (`w`, `s///w`), read others (`r`) and run commands (`e`). So only the plain forms are understood: ONE command, a
+// print / delete / quit / line number with an optional range (`600,760p`, `/start/,/end/p`, `$p`, `5q`) or ONE substitution whose flags cannot write or run anything (`s/a/b/g`), the
+// flags that only change how it reads or prints, and files that stay inside the project. A script with `;`, braces or a newline, `-i`, `-f`, or anything else is a question.
+const SED_ADDR = String.raw`(?:\d+|\$|/[^/;{}\n]*/)`;
+const SED_RANGE = String.raw`(?:${SED_ADDR}(?:,(?:${SED_ADDR}|\+\d+))?)?`;
+const SED_SIMPLE = new RegExp(`^${SED_RANGE}[pdq=]$`);
+const SED_SUBST = new RegExp(
+  String.raw`^${SED_RANGE}s([^\s\w\\;{}])((?:(?!\1).)*)\1((?:(?!\1).)*)\1([gIiMmp0-9]*)$`,
+);
+const SED_FLAGS =
+  /^(-[nErsuz]+|--quiet|--silent|--regexp-extended|--separate|--unbuffered|--null-data|--posix)$/;
+
+function sedScriptOk(script: string): boolean {
+  if (/[;{}\n\r]/.test(script)) return false;
+  return SED_SIMPLE.test(script) || SED_SUBST.test(script);
+}
+
+function checkSed(args: Word[], ctx: Context): string | undefined {
+  let script: string | undefined;
+  const files: Word[] = [];
+  let afterDashes = false;
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i] as Word;
+    if (!afterDashes && a.text === "--") {
+      afterDashes = true;
+      continue;
+    }
+    if (!afterDashes && (a.text === "-e" || a.text === "--expression")) {
+      const next = args[++i];
+      if (!next || script !== undefined)
+        return "`sed` with more than one script (or none)";
+      script = next.text;
+      continue;
+    }
+    if (!afterDashes && a.text.startsWith("--expression=")) {
+      if (script !== undefined) return "`sed` with more than one script";
+      script = a.text.slice("--expression=".length);
+      continue;
+    }
+    if (!afterDashes && isFlag(a)) {
+      if (!SED_FLAGS.test(a.text))
+        return `\`sed ${a.text}\` can edit or write files, or run something`;
+      continue;
+    }
+    if (script === undefined) script = a.text;
+    else files.push(a);
+  }
+  if (script === undefined) return "`sed` needs a script";
+  if (!sedScriptOk(script))
+    return "that `sed` script can write files or run commands (only one print, delete, quit or substitute is understood)";
+  for (const f of files)
+    if (!stays(ctx, f.text))
+      return `\`${f.text}\` is outside the project folder (or reaches out through a link)`;
+  return undefined;
+}
+
 function checkGit(args: Word[], ctx: Context): string | undefined {
   const sub = args[0];
   if (!sub || isFlag(sub))
@@ -455,13 +522,42 @@ function checkGit(args: Word[], ctx: Context): string | undefined {
   return `\`git ${word}\` is not on the list of commands that run without asking`;
 }
 
+// The programs the built-in rules know to be read-only: a permission for one of them may be taught by the program alone (`xargs wc`).
+export const READ_ONLY: ReadonlySet<string> = new Set([
+  ...Object.keys(SPECS),
+  "cd",
+]);
+
+// A permission may lift the question only for a program the built-in rules do not know (`xargs`, `bun`, `tree`) or a `git` sub-command that is not on the read-only list. It never loosens
+// what the rules know and refuse: a `cat` of a file outside the project, `find -delete`, `sort -o` stay questions, whatever was taught.
+function canLift(words: readonly string[], why: string): boolean {
+  const name = words[0];
+  if (
+    !name ||
+    name === "cd" ||
+    name === "sed" ||
+    NEVER_LEARN.test(words.join(" "))
+  )
+    return false;
+  if (name === "git")
+    return why.includes(
+      "is not on the list of commands that run without asking",
+    );
+  return !(name in SPECS);
+}
+
 /**
- * Decides whether a command runs without asking. `root` is the project folder (its real path), `learned` says whether the person already allowed exactly this command here.
- * Pure reading of the text plus a look at the files its arguments name; nothing is run.
+ * Decides whether a command runs without asking. `root` is the project folder (its real path). `learned` says whether the person already allowed exactly this line here, and `allowed`
+ * whether a permission they taught covers one command of it (its words). Each command of a line (`a | b && c`) is judged on its own. Pure reading of the text plus a look at the files its
+ * arguments name; nothing is run.
  */
 export function classifyCommand(
   command: string,
-  options: { root: string; learned?: (command: string) => boolean },
+  options: {
+    root: string;
+    learned?: (command: string) => boolean;
+    allowed?: (words: string[]) => boolean;
+  },
 ): CommandCheck {
   const text = command.trim();
   const learnable = text.length > 0 && !NEVER_LEARN.test(text);
@@ -477,11 +573,30 @@ export function classifyCommand(
   const segs = segments(lexed.parts);
   if ("error" in segs) return refuse(segs.error);
   const ctx: Context = { root: options.root, cwds: new Set([options.root]) };
+  let reason: string | undefined;
+  let blocked = false;
+  let lifted = false;
+  const taught = new Map<string, string[]>();
   for (const seg of segs) {
     const why = checkSegment(seg.words, ctx);
-    if (why) return refuse(why);
+    if (!why) continue;
+    const words = seg.words.map((w) => w.text);
+    const liftable = canLift(words, why);
+    if (liftable && options.allowed?.(words)) {
+      lifted = true;
+      continue;
+    }
+    reason ??= why;
+    const prefix = liftable ? derivePrefix(words, READ_ONLY) : null;
+    if (prefix) taught.set(prefix.join(" "), prefix);
+    else blocked = true;
   }
-  return { auto: true, learnable, source: "built-in" };
+  if (reason === undefined)
+    return { auto: true, learnable, source: lifted ? "learned" : "built-in" };
+  return {
+    ...refuse(reason),
+    ...(!blocked && taught.size > 0 ? { prefixes: [...taught.values()] } : {}),
+  };
 }
 
 /** Exported for the tests and the tool description: the programs that may run on their own, sorted. */
@@ -489,4 +604,5 @@ export const AUTO_PROGRAMS: readonly string[] = [
   ...Object.keys(SPECS),
   "cd",
   "git",
+  "sed",
 ].sort();

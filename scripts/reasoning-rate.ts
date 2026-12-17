@@ -1,9 +1,9 @@
 // How often does SubQ answer with its reasoning ENCRYPTED (an opaque `rt1.0.` token instead of words) with this app's real agent setup: its system prompt, its tools and its request
-// settings? Run it after ANY change to the system prompt (INSTRUCTIONS in src/server/subq.ts) or to a tool description:
+// settings? Run it after ANY change to the system prompt (SYSTEM-PROMPT.md) or to a tool description:
 //
 //   bun --env-file=.env scripts/reasoning-rate.ts
 //
-// SubQ decides per exact prompt, and nothing in a request controls it, so a change can move whole kinds of messages from readable to encrypted (see the note on INSTRUCTIONS).
+// SubQ decides per exact prompt, and nothing in a request controls it, so a change can move whole kinds of messages from readable to encrypted (see the note on the system prompt in src/server/subq.ts).
 // Each sample stops after a few reasoning pieces, so this costs a fraction of a cent. It uses a temporary data folder and never touches .agent-accel.
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -40,6 +40,13 @@ const MESSAGES: { text: string; research?: boolean }[] = [
   // questions that need today's facts: the Main Agent now answers these with a web search of its own
   { text: "What is the latest stable version of Node.js?" },
   { text: "Who won the most recent Formula 1 Grand Prix?" },
+  // many lookups, little to read of each: the Main Agent may write a program for these (code mode, `run_code`)
+  {
+    text: "Look up the pricing pages of Pinecone, Qdrant Cloud and Weaviate Cloud, and pull out each one's free tier limits into one table.",
+  },
+  {
+    text: "Search for the release notes of Bun, Deno and Node.js from this year and list, for each, the three biggest changes.",
+  },
   // questions that split into parts: the Main Agent may start sub agents of its own for these
   {
     text: "Use three sub agents in parallel, one each, to compare Postgres, MySQL and SQLite for a small SaaS: three bullets per database.",
@@ -60,6 +67,10 @@ if (project)
     { text: "Create a file hello.txt that says hello." },
     { text: "Run ls in this project and show me the output." },
     { text: "Run the tests for this project." },
+    // many small reads: the Main Agent may write code for these (code mode, `files: true`)
+    {
+      text: "Count the TODO comments in the files of this project, and say which files they are in.",
+    },
   );
 const SAMPLES = Number(process.env.SAMPLES) || 6;
 

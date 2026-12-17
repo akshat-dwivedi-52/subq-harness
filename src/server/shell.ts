@@ -9,7 +9,9 @@ import { type ToolDefinition, tool } from "agent-accelerator";
 import { z } from "zod";
 import type { CommandRules } from "./allowlist";
 import type { Gate } from "./approvals";
-import { classifyCommand } from "./shell-rules";
+import { formatEntry } from "./permission-rules";
+import type { PermissionStore } from "./permissions";
+import { type CommandCheck, classifyCommand } from "./shell-rules";
 
 export const SHELL_LIMITS = {
   /** How long a command may run unless the model asks for more, and the most it may ask for. */
@@ -144,16 +146,39 @@ function run(
   });
 }
 
+// What the "Always allow" button remembers: the words of the commands the built-in rules do not know (a permission), else the exact line (the older per-project list).
+function remembering(
+  check: CommandCheck,
+  text: string,
+  rules?: CommandRules,
+  permissions?: PermissionStore,
+): { remember?: { label: string; save(): void } } {
+  if (!check.learnable) return {};
+  const prefixes = check.prefixes;
+  if (permissions && prefixes && prefixes.length > 0)
+    return {
+      remember: {
+        label: prefixes.map(formatEntry).join(", "),
+        save: () => void permissions.add(prefixes),
+      },
+    };
+  if (rules)
+    return { remember: { label: text, save: () => void rules.add(text) } };
+  return {};
+}
+
 /**
  * The `bash` tool for one project folder. A command that is not on the allow-list is shown to the person first (kind `command`: auto-accept does not cover it) and a "no" ends the run.
- * `rules` is where "always allow" is remembered (without it the question has no such button). No `timeoutMs` on the tool itself: it would count the time the person takes to answer.
- * The command has its own timer.
+ * "Always allow" teaches the words of the commands in the line (`permissions`, see permission-rules.ts), so the same command in another line runs on its own next time; when part of the line
+ * cannot be taught that way, `rules` remembers the exact line (without either the question has no such button). No `timeoutMs` on the tool itself: it would count the time the person takes
+ * to answer. The command has its own timer.
  */
 export function createShellTool(
   root: string,
   gate: Gate,
   name?: string,
   rules?: CommandRules,
+  permissions?: PermissionStore,
 ): Record<string, ToolDefinition> {
   const real = fs.realpathSync(root);
   const bash = tool({
@@ -179,6 +204,7 @@ export function createShellTool(
       const check = classifyCommand(command, {
         root: real,
         learned: rules?.has,
+        allowed: permissions?.matches,
       });
       if (!check.auto) {
         const text = command.trim();
@@ -193,9 +219,7 @@ export function createShellTool(
             ...(check.reason
               ? { note: `Not run on its own: ${check.reason}.` }
               : {}),
-            ...(rules && check.learnable
-              ? { remember: { label: text, save: () => void rules.add(text) } }
-              : {}),
+            ...remembering(check, text, rules, permissions),
           },
           ctx.signal,
         );

@@ -43,7 +43,7 @@ export const HOST_NAME = "scheduler-host";
 
 /**
  * What the Main Agent needs to know about scheduling in THIS app, added to the SDK's own manual of the `scheduled_actions` tool when it is handed to a chat (`chatTools`). It lives
- * in the tool's description and not in the chat's system prompt on purpose (see the note on INSTRUCTIONS in subq.ts: the system prompt's text decides whether SubQ shows the reasoning).
+ * in the tool's description and not in the chat's system prompt on purpose (see the note on the system prompt in subq.ts: its text decides whether SubQ shows the reasoning).
  * It is added to the finished description, not through the SDK's `prompts` override: that needs the SDK's own prompt files, which a bundled server cannot always read.
  */
 export const APP_NOTES = `

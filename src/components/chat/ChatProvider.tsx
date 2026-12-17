@@ -184,7 +184,12 @@ function reduce(state: ChatState, action: Action): ChatState {
             ...reply,
             tools: reply.tools?.map((call) =>
               call.id === action.callId
-                ? { ...call, status: action.status, result: action.text }
+                ? {
+                    ...call,
+                    status: action.status,
+                    result: action.text,
+                    durationMs: action.durationMs,
+                  }
                 : call,
             ),
           }),
@@ -351,6 +356,15 @@ function reduce(state: ChatState, action: Action): ChatState {
           ...(action.status === "done" ? {} : settleStopped(r)),
           // Nobody is saying anything once the reply is over.
           researchLive: undefined,
+        })),
+      };
+    case "work":
+      // The task that ended with this reply took this long in all: its footer says so instead of the one turn's time.
+      return {
+        ...state,
+        messages: patchReply(state.messages, action.id, (r) => ({
+          ...r,
+          workMs: action.ms,
         })),
       };
     case "metrics":

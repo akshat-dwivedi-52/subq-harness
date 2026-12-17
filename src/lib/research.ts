@@ -194,6 +194,45 @@ function hitsOf(result: unknown): ResearchSource[] | undefined {
 const WORKER_HEADER = /^\[worker [^\]]+\] (replied|failed):\s*/;
 
 /**
+ * The most of the helpers' answers, ALL TOGETHER, that goes to the lead (about 16k tokens): each helper gets an equal share of it. A helper has a small budget and is told to be brief (real
+ * replies were about 8k characters each, 40k for five), so this only stops a runaway reply from filling the lead's context. It is deliberate and not left to the SDK's default cap of 20,000
+ * characters for any tool result, which cut a real run's five answers to the first two and a half: the lead never saw the other helpers and started new ones to find what they had found.
+ */
+export const LEAD_ANSWERS_CHARS = 64_000;
+
+/** What one helper answered when it settled: `error` when it failed (then `text` is empty or partial). */
+export interface HelperAnswer {
+  id: string;
+  text: string;
+  error?: string;
+}
+
+/**
+ * What the lead's `wait_for_helpers` hands back: every helper's answer, in the order they were started, each under its name and id (the id is what the lead needs to close it). The answers must
+ * be IN THIS RESULT: the tool used to say "their answers are in the conversation" and leave it to the SDK to put them there, and in a real run it did not (the lead wrote its report from its own
+ * six searches while five helpers' work, most of the research, was thrown away). The line the result starts with is the one the lead is told to wait for.
+ */
+export function formatHelperAnswers(
+  answers: readonly HelperAnswer[],
+  total = LEAD_ANSWERS_CHARS,
+): string {
+  if (answers.length === 0)
+    return "Every helper has answered. No helper was still outstanding: their answers came with an earlier call to this tool, or you started none.";
+  const max = Math.floor(total / answers.length);
+  const parts = answers.map((a) => {
+    const failed = a.error !== undefined;
+    const body = (a.error ?? a.text).replace(WORKER_HEADER, "").trim();
+    const cut =
+      body.length > max
+        ? `${body.slice(0, max)}\n[${body.length - max} characters cut]`
+        : body;
+    const title = `### ${agentNameOfId(a.id)} (id: ${a.id})${failed ? " FAILED" : ""}`;
+    return `${title}\n${cut || "(it gave no answer)"}`;
+  });
+  return `Every helper has answered. Their answers are below, in the order you started them.\n\n${parts.join("\n\n")}`;
+}
+
+/**
  * Turns hook calls into activity rows. `emit` gets a row when something starts and again, with the same id, when it ends. A helper is "Helper 1", "Helper 2"... in the order the Research
  * Agent started them, and its steps carry that name: they are matched by the name it was given (see `claimHelper`). The Research Agent's own calls are "lead". Starting a helper is a row;
  * so is every other tool call except the Research Agent managing its helpers (messaging, closing, listing them).

@@ -1,4 +1,11 @@
-import { afterEach, beforeAll, describe, expect, test } from "bun:test";
+import {
+  afterEach,
+  beforeAll,
+  describe,
+  expect,
+  setSystemTime,
+  test,
+} from "bun:test";
 import { Agent, fauxProvider, setConfigs, tool } from "agent-accelerator";
 import { z } from "zod";
 import type { ResearchActivity } from "@/lib/protocol";
@@ -23,7 +30,7 @@ afterEach(() => {
 });
 
 // A scripted model for everyone: it decides from WHO is asking (a marker in the system prompt) and from what it has already been told.
-function script() {
+function script(leadSaw: string[] = [], helperText = "") {
   return fauxProvider(
     [
       (req) => {
@@ -54,8 +61,16 @@ function script() {
                 ],
               };
         if (sys.includes("ROLE:LEAD")) {
-          if (hasResult)
+          if (hasResult) {
+            // what the lead is holding when it writes: the tool results it has been given
+            leadSaw.push(
+              req.body.messages
+                .filter((m: { role: string }) => m.role === "tool")
+                .map((m: { content?: unknown }) => String(m.content ?? ""))
+                .join("\n---\n"),
+            );
             return "## Summary\nA is faster [1].\n## Sources\n[1] Bench - https://bench.test";
+          }
           return {
             toolCalls: [
               {
@@ -82,7 +97,8 @@ function script() {
           };
         }
         // a helper: search, then say what it found
-        if (hasResult) return "found it: https://bench.test";
+        if (hasResult)
+          return `found it for ${String(req.lastUserText).slice(-1)}: https://bench.test${helperText}`;
         return {
           toolCalls: [
             {
@@ -134,8 +150,9 @@ function fakeWeb(log: string[]) {
   };
 }
 
-function build() {
-  const faux = script();
+function build(options: { helperText?: string; sessionId?: string } = {}) {
+  const leadSaw: string[] = [];
+  const faux = script(leadSaw, options.helperText);
   const activities: ResearchActivity[] = [];
   const log: string[] = [];
   const research = createResearch({
@@ -148,11 +165,12 @@ function build() {
   const main = new Agent({
     ...faux.config,
     name: "subq",
+    ...(options.sessionId ? { sessionId: options.sessionId } : {}),
     instructions: "ROLE:MAIN",
     tools: { "deep-research": research.tool },
   });
   research.attach(main);
-  return { main, research, activities, log };
+  return { main, research, activities, log, leadSaw };
 }
 
 describe("the Research Agent as the Main Agent's tool", () => {
@@ -180,6 +198,48 @@ describe("the Research Agent as the Main Agent's tool", () => {
     const report = await main.workers.wait(worker ?? "");
     expect(report.text).toContain("## Summary");
     expect(report.text).toContain("https://bench.test");
+  });
+
+  test("the lead is GIVEN the helpers' answers by wait_for_helpers: they are in its tool result, each under its helper's name and id, not left to the SDK to put in the conversation", async () => {
+    const { main, leadSaw } = build();
+    await main.run("go");
+    await main.workers.waitAll();
+    // the lead wrote exactly once, holding the tool results it had been given
+    expect(leadSaw).toHaveLength(1);
+    const seen = leadSaw[0] ?? "";
+    expect(seen).toContain("Every helper has answered.");
+    expect(seen).toMatch(/### speed-a \(id: speed-a-[0-9a-f]{8}\)/);
+    expect(seen).toMatch(/### speed-b \(id: speed-b-[0-9a-f]{8}\)/);
+    // and each answer is its OWN (the two helpers were asked different things)
+    expect(seen).toContain("found it for A: https://bench.test");
+    expect(seen).toContain("found it for B: https://bench.test");
+    expect(seen.indexOf("speed-a")).toBeLessThan(seen.indexOf("speed-b"));
+  });
+
+  test("the lead is found by wait_for_helpers in a REAL chat: a chat id is 'c-' and a UUID (38 characters), so the lead's own session id is one the SDK has to cut to 64", async () => {
+    const { main, leadSaw } = build({
+      sessionId: "c-e0284757-f449-43af-9ed2-0b46bb81ed54",
+    });
+    await main.run("go");
+    await main.workers.waitAll();
+    const seen = leadSaw[0] ?? "";
+    expect(seen).not.toContain("could not be waited for");
+    expect(seen).toContain("### speed-a");
+    expect(seen).toContain("found it for A: https://bench.test");
+  });
+
+  test("answers bigger than the SDK's default cap for a tool result (20,000 characters) still reach the lead whole: it is not left to find out what the cut-off helpers found", async () => {
+    // two helpers of 12,000 characters each: 24,000 in all, over the default cap
+    const { main, leadSaw } = build({
+      helperText: `\n${"y".repeat(12_000)}\nTHE-END`,
+    });
+    await main.run("go");
+    await main.workers.waitAll();
+    const seen = leadSaw[0] ?? "";
+    expect(seen.length).toBeGreaterThan(24_000);
+    expect(seen).not.toContain("[Truncated:");
+    // the end of the LAST helper's answer is there: nothing after the first 20,000 characters was lost
+    expect(seen.match(/THE-END/g)).toHaveLength(2);
   });
 
   test("the research runs in the background: the Main Agent's run is over while the research still works, and a second research is refused until the first is done", async () => {
@@ -549,6 +609,114 @@ describe("the Research Agent as the Main Agent's tool", () => {
     expect(
       createResearch({ onActivity: () => {}, tinyfishKey: "k" }),
     ).toBeDefined();
+  });
+});
+
+describe("the research has no time limit", () => {
+  // What the SDK does with each way of writing a deadline, through an agent whose second turn starts 120 ms after its first.
+  async function ranWith(deadlineMs: number | undefined) {
+    const slow = tool({
+      name: "slow",
+      description: "takes a moment",
+      input: z.object({}),
+      execute: async () => {
+        await Bun.sleep(120);
+        return "ok";
+      },
+    });
+    const faux = fauxProvider(
+      [
+        (req) =>
+          req.body.messages.some((m: { role: string }) => m.role === "tool")
+            ? "finished"
+            : { toolCalls: [{ name: "slow", arguments: {} }] },
+      ],
+      { repeatLast: true } as never,
+    );
+    const agent = new Agent({
+      ...faux.config,
+      tools: { slow },
+      limits: deadlineMs === undefined ? {} : { deadlineMs },
+    });
+    try {
+      return (await agent.run("go")).text;
+    } catch (err) {
+      return err instanceof Error ? err.message : String(err);
+    }
+  }
+
+  // A whole research (lead, two helpers, report) in which the clock jumps `minutes` forward during the helpers' first search: what a slow research looks like to the SDK's deadline check.
+  async function researchThatTakes(
+    minutes: number,
+    limits?: { deadlineMs: number },
+  ) {
+    const faux = script();
+    let jumped = false;
+    const web = {
+      ...fakeWeb([]),
+      web_search: tool({
+        name: "web_search",
+        description: "search",
+        input: z.object({ query: z.string() }),
+        execute: async ({ query }) => {
+          if (!jumped) {
+            jumped = true;
+            setSystemTime(new Date(Date.now() + minutes * 60_000));
+          }
+          return {
+            query,
+            results: [{ title: "Bench", url: "https://bench.test" }],
+          };
+        },
+      }),
+    };
+    const research = createResearch({
+      onActivity: () => {},
+      tools: web,
+      model: faux.config.model,
+      agent: {
+        ...faux.config,
+        instructions: "ROLE:LEAD",
+        ...(limits ? { limits } : {}),
+      },
+    });
+    if (!research) throw new Error("no research");
+    const main = new Agent({
+      ...faux.config,
+      name: "subq",
+      instructions: "ROLE:MAIN",
+      tools: { "deep-research": research.tool },
+    });
+    research.attach(main);
+    try {
+      await main.run("go");
+      const [reply] = await main.workers.waitAll();
+      return `${reply?.text ?? ""} ${reply?.error ?? ""}`;
+    } finally {
+      setSystemTime();
+    }
+  }
+
+  test("a research that takes 13 minutes finishes with its report; with the old 12-minute limit the same research fails with 'Run deadline exceeded' (so this test can tell the two apart)", async () => {
+    expect(await researchThatTakes(13, { deadlineMs: 12 * 60_000 })).toContain(
+      "Run deadline exceeded",
+    );
+    const out = await researchThatTakes(13);
+    expect(out).toContain("## Summary");
+    expect(out).not.toContain("deadline");
+    // and a research of a whole day is no different
+    expect(await researchThatTakes(24 * 60)).toContain("## Summary");
+  });
+
+  test("the Research Agent's deadline is Infinity, which the SDK reads as no deadline", () => {
+    expect(RESEARCH_LIMITS.deadlineMs).toBe(Number.POSITIVE_INFINITY);
+  });
+
+  test("how the SDK reads a deadline (pinned: an upgrade that changes it must fail here): a short one ends the run, Infinity or none lets it finish, and 0 is NOT 'unlimited' but already past", async () => {
+    expect(await ranWith(50)).toContain("Run deadline exceeded");
+    expect(await ranWith(0)).toContain("Run deadline exceeded");
+    expect(await ranWith(Number.POSITIVE_INFINITY)).toBe("finished");
+    expect(await ranWith(undefined)).toBe("finished");
   });
 });
 

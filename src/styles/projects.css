@@ -2,51 +2,122 @@
 
 /* ---------- The sidebar block ---------- */
 
+/* The lower half of the panel (this block and the chat list) has ONE left edge: its labels, the project icons and the chat titles all start 10px inside the rows, the same inset as the
+   search icon above them. The rows are flat: hover and the selected one are a tint, with no border, shadow, bar or icon tile. (Labels are styled in sidebar.css with the chat groups'.) */
+
 .side-projects {
   flex-shrink: 0;
-  padding: 2px 10px 10px;
+  padding: 2px 10px 6px;
+}
+
+/* The switch between "Agentic Chat" and "Agentic Project": two equal halves on a track, and a thumb that slides to the chosen one. It is a fieldset for the screen reader (a labelled group
+   of two toggle buttons), reset to a plain box here. */
+.side-mode {
+  margin: 0;
+  gap: 0;
+  border: none;
+  height: 32px;
+  padding: 2px;
+  min-width: 0;
+  display: grid;
+  position: relative;
+  border-radius: 9px;
+  grid-template-columns: 1fr 1fr;
+  background-color: var(--c-hover);
+}
+
+.side-mode-thumb {
+  top: 2px;
+  left: 2px;
+  bottom: 2px;
+  position: absolute;
+  border-radius: 7px;
+  width: calc((100% - 4px) / 2);
+  background-color: var(--c-surface);
+  box-shadow:
+    0 1px 2px rgba(0, 0, 0, 0.08),
+    0 0 0 1px rgba(0, 0, 0, 0.04);
+}
+
+:root[data-theme="dark"] .side-mode-thumb {
+  box-shadow: none;
+  background-color: var(--c-hover-strong);
+}
+
+/* Not before the page has settled: a remembered project would otherwise slide in on every load. */
+.side-mode[data-animate] .side-mode-thumb {
+  transition: transform 0.22s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.side-mode[data-mode="project"] .side-mode-thumb {
+  transform: translateX(100%);
+}
+
+.side-mode button {
+  z-index: 1;
+  padding: 0 6px;
+  border: none;
+  min-width: 0;
+  cursor: pointer;
+  font-size: 13px;
+  line-height: 20px;
+  overflow: hidden;
+  position: relative;
+  white-space: nowrap;
+  border-radius: 7px;
+  text-overflow: ellipsis;
+  color: var(--ui-muted);
+  background-color: transparent;
+  font-family: var(--font-geist-sans), system-ui, sans-serif;
+  transition: color 0.15s ease;
+}
+
+.side-mode button:hover,
+.side-mode button[aria-pressed="true"] {
+  color: var(--c-text-hover);
+}
+
+.side-mode button:focus-visible {
+  outline: none;
+  box-shadow: inset 0 0 0 1.5px var(--c-focus-ring);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .side-mode[data-animate] .side-mode-thumb {
+    transition: none;
+  }
 }
 
 .side-projects-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 0 4px 6px 10px;
-}
-
-.side-projects-head h3 {
-  margin: 0;
-  font-size: 11px;
-  font-weight: 600;
-  line-height: 16px;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: var(--ui-muted);
+  /* right: the same 4px as the buttons on the rows below (their column) */
+  padding: 0 4px 1px 10px;
+  margin-top: 14px;
 }
 
 .side-projects-add {
   width: 24px;
   height: 24px;
   padding: 0;
-  border: 1px solid transparent;
+  border: none;
   display: grid;
   cursor: pointer;
-  border-radius: 7px;
+  border-radius: 6px;
   place-items: center;
   color: var(--ui-muted);
   background: transparent;
   transition:
     color 0.12s ease,
-    background-color 0.12s ease,
-    border-color 0.12s ease;
+    background-color 0.12s ease;
 }
 
 .side-projects-add:hover,
 .side-projects-add:focus-visible {
   outline: none;
   color: var(--c-text-hover);
-  background-color: var(--c-surface);
-  border-color: var(--c-card-line);
+  background-color: var(--c-hover-strong);
 }
 
 .side-projects-add:focus-visible {
@@ -56,12 +127,37 @@
 .side-projects ul {
   margin: 0;
   padding: 0;
-  gap: 2px;
+  gap: 1px;
   display: grid;
-  max-height: 168px;
+  /* five rows and a half: a sixth row peeking out says the list scrolls */
+  max-height: 180px;
   overflow-y: auto;
   list-style: none;
   grid-template-columns: minmax(0, 1fr);
+}
+
+/* the same thin scrollbar as the chat list below */
+.side-projects ul::-webkit-scrollbar {
+  width: 7px;
+}
+.side-projects ul::-webkit-scrollbar-track {
+  background: transparent;
+}
+.side-projects ul::-webkit-scrollbar-thumb {
+  min-height: 32px;
+  background-clip: padding-box;
+  border-radius: 999px;
+  background-color: var(--c-thumb);
+  border: 2px solid transparent;
+}
+.side-projects ul::-webkit-scrollbar-thumb:hover {
+  background-color: var(--c-thumb-hover);
+}
+@supports not selector(::-webkit-scrollbar) {
+  .side-projects ul {
+    scrollbar-width: thin;
+    scrollbar-color: var(--c-thumb) transparent;
+  }
 }
 
 .proj-row {
@@ -69,26 +165,24 @@
 }
 
 .proj-select {
-  gap: 8px;
+  gap: 10px;
   width: 100%;
   height: 32px;
+  border: none;
   display: flex;
   cursor: pointer;
   font-size: 13.5px;
   line-height: 20px;
   text-align: left;
-  padding: 0 30px 0 6px;
   align-items: center;
-  border-radius: 9px;
+  border-radius: 8px;
+  padding: 0 30px 0 10px;
   color: var(--c-text);
   background-color: transparent;
-  border: 1px solid transparent;
   font-family: var(--font-geist-sans), system-ui, sans-serif;
   transition:
     color 0.12s ease,
-    background-color 0.12s ease,
-    border-color 0.12s ease,
-    box-shadow 0.12s ease;
+    background-color 0.12s ease;
 }
 
 .proj-select:focus-visible {
@@ -99,19 +193,11 @@
 }
 
 .proj-icon {
-  width: 22px;
-  height: 22px;
   display: grid;
   flex-shrink: 0;
-  /* Optical alignment: the folder and agent glyphs sit 2px left of the row's padding edge, level with the "PROJECTS" label above them. */
-  margin-left: -2px;
-  border-radius: 6px;
   place-items: center;
   color: var(--ui-muted);
-  background-color: color-mix(in srgb, var(--c-text) 5%, transparent);
-  transition:
-    color 0.12s ease,
-    background-color 0.12s ease;
+  transition: color 0.12s ease;
 }
 
 .proj-name {
@@ -126,26 +212,15 @@
   background-color: var(--c-hover);
 }
 
-.proj-row:hover .proj-icon {
-  color: var(--c-text);
-}
-
-.proj-select[aria-pressed="true"] {
-  font-weight: 500;
-  color: var(--c-text-hover);
-  background-color: var(--c-surface);
-  border-color: var(--c-card-line);
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
-}
-
-:root[data-theme="dark"] .proj-select[aria-pressed="true"] {
-  background-color: var(--c-hover-strong);
-  box-shadow: none;
-}
-
+.proj-row:hover .proj-icon,
 .proj-select[aria-pressed="true"] .proj-icon {
   color: var(--c-text-hover);
-  background-color: color-mix(in srgb, var(--c-text) 10%, transparent);
+}
+
+.proj-select[aria-pressed="true"],
+.proj-row:hover .proj-select[aria-pressed="true"] {
+  color: var(--c-text-hover);
+  background-color: var(--c-hover-strong);
 }
 
 .proj-forget {
@@ -179,7 +254,7 @@
 
 .proj-forget:hover {
   color: var(--c-error);
-  background-color: var(--c-hover-strong);
+  background-color: color-mix(in srgb, var(--c-text) 10%, transparent);
 }
 
 .proj-row:hover .proj-forget,
@@ -198,7 +273,7 @@
   height: 32px;
   display: flex;
   font-size: 13px;
-  padding: 0 4px 0 8px;
+  padding: 0 4px 0 10px;
   align-items: center;
   color: var(--c-text);
 }
@@ -231,35 +306,6 @@
 .proj-confirm button.danger {
   color: #fff;
   background-color: var(--c-error);
-}
-
-/* ---------- The blank chat inside a project ---------- */
-
-.empty-project {
-  gap: 6px;
-  display: inline-flex;
-  max-width: 100%;
-  margin-top: 6px;
-  font-size: 13px;
-  line-height: 20px;
-  padding: 3px 10px;
-  align-items: center;
-  border-radius: 999px;
-  color: var(--ui-muted);
-  background-color: var(--ui-fill);
-  border: 1px solid var(--ui-border);
-  font-family: var(--font-geist-sans), system-ui, sans-serif;
-}
-
-.empty-project svg {
-  flex-shrink: 0;
-}
-
-.empty-project span {
-  min-width: 0;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
 }
 
 /* ---------- The "add a project" dialog ---------- */
@@ -390,12 +436,12 @@
   font-family: var(--font-geist-sans), system-ui, sans-serif;
 }
 
-.proj-folders button svg {
+.proj-folders button :is(svg, .mask-icon) {
   flex-shrink: 0;
   color: var(--ui-muted);
 }
 
-.proj-folders button span {
+.proj-folders button span:not(.mask-icon) {
   min-width: 0;
   overflow: hidden;
   white-space: nowrap;

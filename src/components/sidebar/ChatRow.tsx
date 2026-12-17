@@ -13,7 +13,7 @@ import { cleanTitle, TITLE_MAX } from "@/lib/chats";
 import type { ChatSummary } from "@/lib/protocol";
 import { useChat } from "../chat/ChatProvider";
 
-const MENU_WIDTH = 220;
+const MENU_WIDTH = 168;
 const MENU_HEIGHT = 156;
 
 interface MenuSpot {
@@ -162,14 +162,6 @@ const ChatRow = ({
         title={chat.title}
         onClick={() => onOpen(chat.id)}
       >
-        {chat.pinned && (
-          <Pin
-            className="chat-pin"
-            size={12}
-            strokeWidth={1.85}
-            aria-hidden="true"
-          />
-        )}
         <span className="chat-title">{chat.title}</span>
       </button>
       {chat.busy && (
