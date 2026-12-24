@@ -5,9 +5,9 @@ import rawPrices from "../../model-prices.json";
  * The model. Hard-coded on purpose: there is only one, and a stray MODEL variable in the environment must never change what the app talks to.
  * SubQ has no first-class provider in Agent Accelerator, so `subq/` is a custom OpenAI-compatible prefix: its key is `SUBQ_API_KEY` (read from `.env`) and its address is SUBQ_BASE_URL.
  */
-export const SUBQ_MODEL = "subq/subq-savant-1.4";
+export const SUBQ_MODEL = "subq/subq-savant-1.5";
 export const SUBQ_BASE_URL = "https://api.subq.ai/v1/";
-export const SUBQ_LABEL = "SubQ Savant 1.4";
+export const SUBQ_LABEL = "SubQ Savant 1.5";
 
 /** Prices are US dollars per 1 MILLION tokens (never per context window), as the SDK takes them. */
 export interface ModelPrice {

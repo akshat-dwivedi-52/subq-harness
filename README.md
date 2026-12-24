@@ -1,6 +1,6 @@
 # SubQ Harness
 
-A chat app and agent harness for **SubQ** (`subq/subq-savant-1.4`), the model from [Subquadratic](https://subq.ai/). It is built on [Agent Accelerator](https://github.com/sashvat-bharat/agent-accelerator) and Next.js 16, it runs on your own machine, and it talks to exactly one model.
+A chat app and agent harness for **SubQ** (`subq/subq-savant-1.5`), the model from [Subquadratic](https://subq.ai/). It is built on [Agent Accelerator](https://github.com/sashvat-bharat/agent-accelerator) and Next.js 16, it runs on your own machine, and it talks to exactly one model.
 
 It is unofficial: Subquadratic did not make or endorse it. It was built for the [Contextmaxxing Competition](https://subq.ai/contextmax).
 
@@ -49,7 +49,7 @@ The model name is **not** configurable on purpose. It is hard-coded in `src/lib/
 
 ```json
 {
-  "subq/subq-savant-1.4": {
+  "subq/subq-savant-1.5": {
     "input": 0.1,
     "output": 0.5,
     "cacheRead": 0.01,

@@ -66,7 +66,7 @@ function describe(err: unknown): string {
   if (status === 429)
     return "SubQ is rate limiting this key (HTTP 429). Wait a moment and try again.";
   const name = (err as { name?: string } | null)?.name;
-  // "[validation] [subq/subq-savant-1.4]: [subq/subq-savant-1.4] unsupported ..." -> "unsupported ...": the prefixes say what the reader already knows.
+  // "[validation] [subq/subq-savant-1.5]: [subq/subq-savant-1.5] unsupported ..." -> "unsupported ...": the prefixes say what the reader already knows.
   if (name === "ValidationError")
     return formatErrorPlain(err).replace(/^(\[[^\]]*\]:?\s*)+/, "");
   if (name === "BudgetExceededError")
